@@ -2,6 +2,7 @@ package app.offllm
 
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,6 +21,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -55,6 +58,8 @@ internal fun SidebarPanel(
     onClose: () -> Unit,
     onModels: () -> Unit,
     onPersonas: () -> Unit,
+    onNotes: () -> Unit,
+    onExport: () -> Unit,
     onReplay: () -> Unit,
     onAbout: () -> Unit,
 ) {
@@ -66,6 +71,7 @@ internal fun SidebarPanel(
     val locked = vm.isGenerating || vm.busy != null
     val pinnedCount = vm.chats.count { it.pinned }
     val filtered = query.trim()
+    val noteHits = if (filtered.isEmpty()) emptyList() else vm.notes.filter { it.text.contains(filtered, true) }
     val visible = vm.chats
         .filter { if (pinnedOnly) it.pinned else true }
         .filter { c ->
@@ -136,13 +142,13 @@ internal fun SidebarPanel(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 contentPadding = PaddingValues(bottom = 8.dp),
             ) {
-                if (visible.isEmpty()) {
+                if (visible.isEmpty() && noteHits.isEmpty()) {
                     item {
                         Text(
                             when {
-                                vm.chats.isEmpty() -> "No chats yet. Start one and it will live here — on this phone only."
+                                vm.chats.isEmpty() && filtered.isEmpty() -> "No chats yet. Start one and it will live here — on this phone only."
                                 pinnedOnly -> "No pinned chats. Pin the ones you want to keep close."
-                                else -> "No chats match that search."
+                                else -> "No chats or notes match that search."
                             },
                             color = palette.muted, fontSize = 12.5.sp, lineHeight = 18.sp,
                             modifier = Modifier.padding(top = 16.dp, start = 4.dp, end = 4.dp),
@@ -161,13 +167,31 @@ internal fun SidebarPanel(
                         onDelete = { pendingDelete = chat },
                     )
                 }
+                if (noteHits.isNotEmpty()) {
+                    item(key = "notes-label") {
+                        Text(
+                            "NOTES  /  ${noteHits.size} MATCH${if (noteHits.size == 1) "" else "ES"}", color = palette.muted, fontFamily = Mono,
+                            fontSize = 8.sp, letterSpacing = 1.1.sp, modifier = Modifier.padding(top = 8.dp, start = 4.dp),
+                        )
+                    }
+                    items(noteHits, key = { "note-" + it.id }) { note ->
+                        NoteHitRow(note, palette) { onNotes() }
+                    }
+                }
             }
 
             HorizontalDivider(color = palette.border.copy(alpha = .5f))
-            Column(Modifier.fillMaxWidth().padding(top = 9.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SidebarTile("Models", "GGUF & context", palette, Modifier.weight(1f), onClick = onModels)
+                    SidebarTile("Models", "device & GGUF", palette, Modifier.weight(1f), onClick = onModels)
                     SidebarTile("Personas", vm.persona.name, palette, Modifier.weight(1f), onClick = onPersonas)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SidebarTile("Notes", "${vm.notes.size} saved", palette, Modifier.weight(1f), onClick = onNotes)
+                    SidebarTile(
+                        "Export chat", "Markdown .md", palette, Modifier.weight(1f),
+                        enabled = vm.messages.isNotEmpty(), onClick = onExport,
+                    )
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     SidebarTile("Theme", if (palette.light) "Bitmap Light" else "Ocean Dark", palette, Modifier.weight(1f)) { vm.toggleTheme() }
@@ -310,7 +334,7 @@ private fun SidebarTile(
         modifier.alpha(if (enabled) 1f else .45f).clip(shape).background(palette.raised.copy(alpha = .75f))
             .border(1.dp, palette.border.copy(alpha = .45f), shape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 11.dp, vertical = 8.dp),
+            .padding(horizontal = 11.dp, vertical = 6.dp),
     ) {
         Text(
             title, color = palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
@@ -318,12 +342,294 @@ private fun SidebarTile(
         )
         Text(
             subtitle, color = palette.muted, fontFamily = Mono, fontSize = 8.sp, maxLines = 1,
-            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp),
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.dp),
         )
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NoteHitRow(note: Note, palette: Palette, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(15.dp)
+    Row(
+        Modifier.fillMaxWidth().clip(shape).background(palette.bg.copy(alpha = .5f))
+            .border(1.dp, palette.border.copy(alpha = .45f), shape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("✎", color = palette.accent, fontSize = 13.sp)
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                note.text.replace(Regex("\\s+"), " ").take(84), color = palette.text, fontSize = 12.5.sp,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+            Text("NOTE  ·  ${timeAgo(note.updatedAt)}", color = palette.muted, fontFamily = Mono, fontSize = 8.sp, modifier = Modifier.padding(top = 2.dp))
+        }
+    }
+}
+
+@Composable
+private fun AdviceBadge(text: String, tone: Color, palette: Palette) {
+    Text(
+        text, color = tone, fontFamily = Mono, fontSize = 8.sp, letterSpacing = .6.sp, maxLines = 1,
+        modifier = Modifier.clip(CircleShape).background(tone.copy(alpha = .12f))
+            .border(1.dp, tone.copy(alpha = .45f), CircleShape).padding(horizontal = 8.dp, vertical = 4.dp),
+    )
+}
+
+@Composable
+private fun InfoLine(label: String, value: String, palette: Palette, valueTone: Color? = null) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.5.dp), verticalAlignment = Alignment.Top) {
+        Text(
+            label, color = palette.muted, fontFamily = Mono, fontSize = 8.5.sp, letterSpacing = .8.sp,
+            modifier = Modifier.width(50.dp).padding(top = 1.5.dp),
+        )
+        Text(value, color = valueTone ?: palette.text, fontSize = 11.5.sp, lineHeight = 16.sp, modifier = Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun DeviceCard(device: DeviceProfile, plan: SetupPlan, palette: Palette) {
+    val shape = RoundedCornerShape(18.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(palette.bg.copy(alpha = .65f))
+            .border(1.dp, palette.border.copy(alpha = .55f), shape).padding(14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    device.deviceLabel.ifBlank { "This device" }, color = palette.text, fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    device.osLabel.ifBlank { "platform ${device.platform}" }, color = palette.muted,
+                    fontFamily = Mono, fontSize = 8.5.sp, letterSpacing = .4.sp, modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            AdviceBadge(
+                if (plan.engine.usable) "ENGINE READY" else "NO ENGINE",
+                if (plan.engine.usable) palette.success else palette.warn, palette,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        InfoLine("CPU", Advisor.cpuSummary(device), palette)
+        InfoLine("MEM", Advisor.memorySummary(device), palette, if (device.lowMemory) palette.warn else null)
+        InfoLine("GPU", (device.gpuApi ?: "not reported") + " · not used by this CPU engine", palette)
+        InfoLine(
+            "ENGINE",
+            plan.engine.engine?.let { "${it.id} · ${if (plan.engine.installed) "packaged" else "not in this build"}" }
+                ?: "none for this platform",
+            palette, if (plan.engine.usable) palette.success else palette.warn,
+        )
+        Text(
+            plan.engine.reason, color = if (plan.engine.usable) palette.muted else palette.warn,
+            fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 5.dp),
+        )
+        Text(
+            "The hardware name is shown for reference only. The suggestion below comes from the CPU features, free RAM, and storage readings above — not the phone's model name.",
+            color = palette.muted.copy(alpha = .85f), fontSize = 10.sp, lineHeight = 14.5.sp,
+            modifier = Modifier.padding(top = 7.dp),
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RecommendationCard(
+    vm: ChatStore,
+    plan: SetupPlan,
+    palette: Palette,
+    locked: Boolean,
+    copied: String?,
+    onCopy: (String) -> Unit,
+    onOpen: (String) -> Unit,
+    onPick: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val shape = RoundedCornerShape(18.dp)
+    val rec = plan.recommended
+    if (rec == null) {
+        Column(
+            Modifier.fillMaxWidth().clip(shape).background(palette.warn.copy(alpha = .08f))
+                .border(1.dp, palette.warn.copy(alpha = .4f), shape).padding(14.dp),
+        ) {
+            Text(
+                if (!plan.engine.usable) "No model can run in this build" else "No model fits right now",
+                color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+            )
+            Text(
+                plan.warnings.firstOrNull() ?: plan.summary, color = palette.muted, fontSize = 12.sp,
+                lineHeight = 17.sp, modifier = Modifier.padding(top = 5.dp),
+            )
+            Text(
+                "Chat history, notes, search, and Markdown export keep working without a model. Dæmon.Local never falls back to a cloud service.",
+                color = palette.muted, fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 8.dp),
+            )
+        }
+        return
+    }
+    val c = rec.candidate
+    val weight = rec.weight
+    val v = rec.verification
+    val fit = rec.fit
+    val verified = rec.verdict == Verdict.PASS
+    val tone = if (verified) palette.success else palette.accent
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(tone.copy(alpha = .08f))
+            .border(1.dp, tone.copy(alpha = .42f), shape).padding(14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(c.name, color = palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "${c.quant} · ${c.paramsLabel} params · ~${formatMb(c.fileMb)}", color = palette.muted,
+                    fontFamily = Mono, fontSize = 8.5.sp, letterSpacing = .4.sp, modifier = Modifier.padding(top = 3.dp),
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            AdviceBadge(if (verified) "VERIFIED" else "SUGGESTED", tone, palette)
+        }
+        Spacer(Modifier.height(8.dp))
+        if (fit is Fit.Fits) {
+            Text(
+                "${shortContext(rec.context)} context suggested · estimated peak ~${formatMb(fit.peakMb)} RAM" +
+                    if (fit.tight) " · tight fit" else "",
+                color = if (fit.tight) palette.warn else palette.text, fontSize = 12.sp, lineHeight = 17.sp,
+            )
+        }
+        Text(rec.reason, color = palette.muted, fontSize = 12.sp, lineHeight = 17.5.sp, modifier = Modifier.padding(top = 5.dp))
+        if (v != null) {
+            TestFacts(v, palette, Modifier.padding(top = 6.dp))
+        }
+        FlowRow(
+            Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            when {
+                weight == null -> SheetPill("Import GGUF", palette, enabled = !locked, accent = true, onClick = onPick)
+                vm.current == weight -> SheetPill("Open chat", palette, enabled = !locked, accent = true, onClick = onClose)
+                else -> SheetPill("Load", palette, enabled = !locked, accent = true) { vm.load(weight) }
+            }
+            if (weight != null) {
+                SheetPill(if (v != null) "Test again" else "Run test", palette, enabled = !locked) { vm.verify(weight) }
+            }
+            SheetPill(if (copied == c.url) "Copied" else "Copy link", palette, accent = copied == c.url) { onCopy(c.url) }
+            OpenPageLink(c.url, palette, onOpen)
+        }
+        if (weight == null) {
+            Text(
+                "The test runs after the GGUF is imported into private storage, because the app has no internet permission.",
+                color = palette.muted, fontSize = 10.5.sp, lineHeight = 15.sp, modifier = Modifier.padding(top = 7.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun TestFacts(v: VerificationResult, palette: Palette, modifier: Modifier = Modifier) {
+    Text(
+        "Test at ${shortContext(v.context)}: load ${formatSeconds(v.loadMs)} · first token ${v.firstTokenMs} ms · " +
+            "${formatTps(v.decodeTps)} tok/s · ${v.tokens} pieces · prompt ${v.promptTokens} tokens · RAM ${formatMb(v.availBeforeMb)} → ${formatMb(v.availAfterMb)}",
+        color = palette.muted, fontFamily = Mono, fontSize = 8.5.sp, lineHeight = 13.sp, modifier = modifier,
+    )
+}
+
+@Composable
+private fun OpenPageLink(url: String, palette: Palette, onOpen: (String) -> Unit) {
+    Text(
+        "Open page ↗", color = palette.accent, fontSize = 11.5.sp, fontWeight = FontWeight.Medium,
+        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { onOpen(url) }
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CatalogCard(
+    advice: CandidateAdvice,
+    vm: ChatStore,
+    palette: Palette,
+    locked: Boolean,
+    copied: String?,
+    onCopy: (String) -> Unit,
+    onOpen: (String) -> Unit,
+    onPick: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val c = advice.candidate
+    val fit = advice.fit
+    val weight = advice.weight
+    val v = advice.verification
+    val verified = advice.status == "VERIFIED"
+    val bad = advice.status == "BLOCKED" || advice.status == "SLOW" || advice.status == "UNSTABLE" || advice.status == "FAILED"
+    val badge = when {
+        advice.recommended -> if (verified) "VERIFIED" else "SUGGESTED"
+        verified -> "VERIFIED"
+        bad -> advice.status
+        fit is Fit.Fits -> if (fit.tight) "FITS · TIGHT" else "FITS · ${shortContext(advice.context)}"
+        else -> "UNTESTED"
+    }
+    val tone = when {
+        verified -> palette.success
+        advice.recommended -> palette.accent
+        bad || (fit is Fit.Fits && fit.tight) -> palette.warn
+        else -> palette.muted
+    }
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(if (advice.recommended) palette.accent.copy(alpha = .07f) else palette.bg.copy(alpha = .6f))
+            .border(1.dp, if (advice.recommended) palette.accent.copy(alpha = .45f) else palette.border.copy(alpha = .55f), shape).padding(13.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(c.name, color = palette.text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "${c.quant} · ~${formatMb(c.fileMb)} · ${c.paramsLabel} params", color = palette.accent,
+                    fontFamily = Mono, fontSize = 9.sp, letterSpacing = .3.sp, modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            AdviceBadge(badge, tone, palette)
+        }
+        Text(c.note, color = palette.muted, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 7.dp))
+        val fitLine = when (fit) {
+            is Fit.Fits -> "On this phone: ~${formatMb(fit.peakMb)} peak RAM at ${shortContext(advice.context)} context." +
+                if (fit.tight) " Tight fit — use 1K if it struggles." else ""
+            is Fit.Blocked -> fit.explanation
+        }
+        Text(
+            fitLine, color = if (bad || fit is Fit.Blocked || (fit is Fit.Fits && fit.tight)) palette.warn else palette.muted,
+            fontSize = 11.5.sp, lineHeight = 16.5.sp, modifier = Modifier.padding(top = 5.dp),
+        )
+        if (v != null) {
+            TestFacts(v, palette, Modifier.padding(top = 5.dp))
+            if (v.verdict != Verdict.PASS) {
+                Text(v.message, color = palette.warn, fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 4.dp))
+            }
+        } else if (fit is Fit.Fits) {
+            Text(advice.reason, color = palette.muted, fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 4.dp))
+        }
+        FlowRow(
+            Modifier.padding(top = 9.dp), horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            when {
+                weight == null -> SheetPill("Import GGUF", palette, enabled = !locked, onClick = onPick)
+                vm.current == weight -> SheetPill("Open chat", palette, enabled = !locked, accent = true, onClick = onClose)
+                else -> SheetPill("Load", palette, enabled = !locked, accent = advice.recommended) { vm.load(weight) }
+            }
+            if (weight != null) {
+                SheetPill(if (v != null) "Test again" else "Run test", palette, enabled = !locked) { vm.verify(weight) }
+            }
+            SheetPill(if (copied == c.url) "Copied" else "Copy link", palette, accent = copied == c.url) { onCopy(c.url) }
+            OpenPageLink(c.url, palette, onOpen)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun ModelsSheet(vm: ChatStore, onClose: () -> Unit, onPick: () -> Unit, palette: Palette) {
     val clipboard = LocalClipboardManager.current
@@ -336,7 +642,18 @@ internal fun ModelsSheet(vm: ChatStore, onClose: () -> Unit, onPick: () -> Unit,
             copied = null
         }
     }
+    LaunchedEffect(Unit) { vm.refreshDevice() }
     val locked = vm.busy != null || vm.isGenerating
+    val plan = vm.plan
+    val device = vm.device
+    val copy: (String) -> Unit = { url ->
+        clipboard.setText(AnnotatedString(url))
+        copied = url
+        Toast.makeText(context, "Link copied", Toast.LENGTH_SHORT).show()
+    }
+    val open: (String) -> Unit = { url ->
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onClose,
@@ -350,11 +667,11 @@ internal fun ModelsSheet(vm: ChatStore, onClose: () -> Unit, onPick: () -> Unit,
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()
                 .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
         ) {
-            KickerFlag("PRIVATE STORAGE", palette, accent = true)
+            KickerFlag("ADAPTIVE SETUP", palette, accent = true)
             Spacer(Modifier.height(10.dp))
             Text("Models", color = palette.text, fontSize = 29.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-1).sp)
             Text(
-                "Import a text Instruct GGUF, choose a context window, then start. Files are copied into private storage on this phone.",
+                "Dæmon.Local reads this phone's CPU features, free memory, and storage — not its name — then suggests the largest model it can run. A model is only called verified after a short test passes here. Files are copied into private storage.",
                 color = palette.muted, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 4.dp),
             )
             Spacer(Modifier.height(14.dp))
@@ -385,72 +702,63 @@ internal fun ModelsSheet(vm: ChatStore, onClose: () -> Unit, onPick: () -> Unit,
             val problem = vm.error
             if (problem != null) ErrorCard(problem, palette) { vm.clearError() }
 
-            SectionLabel("ON THIS PHONE", palette)
-            if (vm.models.isEmpty()) {
-                Text(
-                    "No models imported yet. Try the tiny smoke-test model below, or import a GGUF you already downloaded.",
-                    color = palette.muted, fontSize = 12.5.sp, lineHeight = 18.sp,
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(palette.bg.copy(alpha = .55f))
-                        .border(1.dp, palette.border.copy(alpha = .5f), RoundedCornerShape(14.dp)).padding(13.dp),
-                )
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    vm.models.forEach { w ->
-                        val ready = w == vm.current
-                        Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                                .background(if (ready) palette.accent.copy(alpha = .10f) else palette.raised)
-                                .border(1.dp, if (ready) palette.accent.copy(alpha = .45f) else Color.Transparent, RoundedCornerShape(14.dp))
-                                .padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(
-                                Modifier.weight(1f).clickable(enabled = !locked && !ready, role = Role.Button) {
-                                    if (ready) onClose() else vm.load(w)
-                                },
-                            ) {
-                                Text(
-                                    w.label, color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    (if (ready) "READY  ·  " else "") + humanSize(w.bytes), color = if (ready) palette.accent else palette.muted,
-                                    fontFamily = Mono, fontSize = 9.sp, letterSpacing = .4.sp, modifier = Modifier.padding(top = 2.dp),
-                                )
-                            }
-                            SheetPill(
-                                label = if (ready) "Open" else "Load", palette = palette,
-                                enabled = !locked || ready, accent = !ready,
-                            ) { if (ready) onClose() else vm.load(w) }
-                            Text(
-                                "×", color = palette.muted, fontSize = 18.sp,
-                                modifier = Modifier.alpha(if (locked) .35f else 1f).clip(CircleShape)
-                                    .clickable(enabled = !locked, role = Role.Button) { remove = w }
-                                    .semantics { contentDescription = "Remove model" }
-                                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                            )
+            SectionLabel("THIS DEVICE", palette)
+            DeviceCard(device, plan, palette)
+
+            SectionLabel("SUGGESTED FOR THIS PHONE", palette)
+            RecommendationCard(vm, plan, palette, locked, copied, copy, open, onPick, onClose)
+            if (plan.recommended != null && plan.warnings.isNotEmpty()) {
+                Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    plan.warnings.forEach { line ->
+                        Row(verticalAlignment = Alignment.Top) {
+                            Text("•", color = palette.warn, fontSize = 11.sp, modifier = Modifier.padding(end = 6.dp, top = 1.dp))
+                            Text(line, color = palette.muted, fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.weight(1f))
                         }
                     }
                 }
             }
 
-            SectionLabel("STARTER MODELS", palette)
+            SectionLabel("ON THIS PHONE", palette)
+            if (vm.models.isEmpty()) {
+                Text(
+                    "No models imported yet. Import a GGUF you already downloaded, or use a catalog link below in your browser first.",
+                    color = palette.muted, fontSize = 12.5.sp, lineHeight = 18.sp,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(palette.bg.copy(alpha = .55f))
+                        .border(1.dp, palette.border.copy(alpha = .5f), RoundedCornerShape(14.dp)).padding(13.dp),
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    vm.models.forEach { w ->
+                        LibraryRow(w, vm, palette, locked, copied, copy, open, onClose) { remove = w }
+                    }
+                }
+            }
+
+            SectionLabel("MODEL CATALOG", palette)
             Text(
-                "Dæmon.Local has no internet permission. Open a page in your browser, download a text Instruct GGUF (Q4 or smaller) — not an mmproj file — then import it here.",
+                "Dæmon.Local has no internet permission. Open a page in your browser, download a text Instruct GGUF (Q4 or smaller) — not an mmproj file — then import it here. Links and sizing are estimates; the test is the proof.",
                 color = palette.muted, fontSize = 11.5.sp, lineHeight = 17.sp, modifier = Modifier.padding(bottom = 9.dp),
             )
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Starters.all.forEach { starter ->
-                    StarterCard(
-                        starter = starter, palette = palette, copied = copied == starter.url,
-                        onCopy = {
-                            clipboard.setText(AnnotatedString(starter.url))
-                            copied = starter.url
-                        },
-                        onOpen = {
-                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(starter.url))) }
-                        },
+                plan.candidates.forEach { advice ->
+                    CatalogCard(advice, vm, palette, locked, copied, copy, open, onPick, onClose)
+                }
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(palette.bg.copy(alpha = .45f))
+                        .border(1.dp, palette.border.copy(alpha = .45f), RoundedCornerShape(16.dp)).padding(13.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("More GGUF instruct models", color = palette.text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Browse Hugging Face", color = palette.accent, fontFamily = Mono, fontSize = 9.sp, modifier = Modifier.padding(top = 2.dp))
+                        }
+                        SheetPill(if (copied == ModelCatalog.BROWSE_URL) "Copied" else "Copy link", palette, accent = copied == ModelCatalog.BROWSE_URL) { copy(ModelCatalog.BROWSE_URL) }
+                    }
+                    Text(
+                        "Pick a text Instruct GGUF, not an mmproj file, and prefer Q4 or smaller. Any GGUF can be imported and tested, including ones not listed here.",
+                        color = palette.muted, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 7.dp),
                     )
+                    OpenPageLink(ModelCatalog.BROWSE_URL, palette, open)
                 }
             }
 
@@ -473,24 +781,32 @@ internal fun ModelsSheet(vm: ChatStore, onClose: () -> Unit, onPick: () -> Unit,
                 }
             }
             Spacer(Modifier.height(8.dp))
+            val current = vm.current
+            val currentCandidate = current?.let { ModelCatalog.match(it) }
+            if (current != null && currentCandidate != null) {
+                Text(
+                    "Suggested context for ${currentCandidate.name} on this phone: ${shortContext(Advisor.suggestContext(device, plan.engine, currentCandidate))}.",
+                    color = palette.text, fontSize = 11.5.sp, lineHeight = 16.5.sp,
+                )
+            }
             val stats = vm.contextSnapshot
-            if (vm.current != null && vm.effectiveContext < vm.context) {
+            if (current != null && vm.effectiveContext < vm.context) {
                 Text(
                     "This model declares a limit of ${shortContext(vm.effectiveContext)} tokens; the larger window will be clipped.",
-                    color = palette.warn, fontSize = 11.sp, lineHeight = 16.sp,
+                    color = palette.warn, fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 4.dp),
                 )
             }
             if (stats != null) {
                 Text(
                     "Last run: ${stats.tokens} / ${stats.limit} prompt tokens, ${stats.reserve} reserved for the reply" +
                         if (stats.dropped > 0) ", ${stats.dropped} older messages skipped." else ".",
-                    color = palette.muted, fontSize = 11.sp, lineHeight = 16.sp,
+                    color = palette.muted, fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 4.dp),
                 )
             }
             Text(
                 if (vm.context > 4096) "Experimental. A larger window costs RAM and takes longer to process. Drop back to 2K if the phone struggles."
-                else "2K is a safe starting point. Longer contexts use more memory and take longer to process.",
-                color = palette.muted, fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 2.dp),
+                else "2K is a safe starting point. Longer contexts use more memory and take longer to process. Changing context applies to the next reply.",
+                color = palette.muted, fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 4.dp),
             )
         }
     }
@@ -501,7 +817,7 @@ internal fun ModelsSheet(vm: ChatStore, onClose: () -> Unit, onPick: () -> Unit,
             onDismissRequest = { remove = null },
             containerColor = palette.surface, titleContentColor = palette.text, textContentColor = palette.muted,
             title = { Text("Remove model?") },
-            text = { Text("This deletes the app’s private copy of ${target.label}, not the original file.") },
+            text = { Text("This deletes the app’s private copy of ${target.label} and its test result, not the original file.") },
             confirmButton = {
                 TextButton(
                     onClick = { vm.remove(target); remove = null },
@@ -512,6 +828,96 @@ internal fun ModelsSheet(vm: ChatStore, onClose: () -> Unit, onPick: () -> Unit,
                 TextButton(onClick = { remove = null }, colors = ButtonDefaults.textButtonColors(contentColor = palette.muted)) { Text("Keep it") }
             },
         )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LibraryRow(
+    w: Weight,
+    vm: ChatStore,
+    palette: Palette,
+    locked: Boolean,
+    copied: String?,
+    onCopy: (String) -> Unit,
+    onOpen: (String) -> Unit,
+    onClose: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    val ready = w == vm.current
+    val v = vm.verifications[w.id]
+    val c = ModelCatalog.match(w)
+    val shape = RoundedCornerShape(15.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(shape)
+            .background(if (ready) palette.accent.copy(alpha = .10f) else palette.raised)
+            .border(1.dp, if (ready) palette.accent.copy(alpha = .45f) else Color.Transparent, shape)
+            .padding(start = 12.dp, top = 9.dp, bottom = 9.dp, end = 10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(
+                Modifier.weight(1f).clickable(enabled = !locked && !ready, role = Role.Button) {
+                    if (ready) onClose() else vm.load(w)
+                },
+            ) {
+                Text(
+                    w.label, color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    (if (ready) "READY · " else "") + humanSize(w.bytes) +
+                        (c?.let { " · ${it.quant} · ${it.name} profile" } ?: " · custom GGUF"),
+                    color = if (ready) palette.accent else palette.muted, fontFamily = Mono, fontSize = 8.5.sp,
+                    letterSpacing = .3.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+            Spacer(Modifier.width(6.dp))
+            SheetPill(if (ready) "Open" else "Load", palette, enabled = !locked || ready, accent = !ready) {
+                if (ready) onClose() else vm.load(w)
+            }
+        }
+        Spacer(Modifier.height(7.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val (label, tone) = when (v?.verdict) {
+                Verdict.PASS -> "TESTED · ${formatTps(v.decodeTps)} tok/s" to palette.success
+                Verdict.SLOW -> "SLOW · ${formatTps(v.decodeTps)} tok/s" to palette.warn
+                Verdict.UNSTABLE -> "UNSTABLE · memory tight" to palette.warn
+                Verdict.FAILED -> "FAILED" to palette.warn
+                null -> "UNTESTED" to palette.muted
+            }
+            AdviceBadge(label, tone, palette)
+            Spacer(Modifier.width(7.dp))
+            Text(
+                if (v == null) "Run the short test before relying on it" else "at ${shortContext(v.context)} · ${v.message}",
+                color = palette.muted, fontSize = 10.5.sp, lineHeight = 14.5.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        if (v != null) TestFacts(v, palette, Modifier.padding(top = 5.dp))
+        FlowRow(
+            Modifier.padding(top = 7.dp), horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            SheetPill(if (v != null) "Test again" else "Run test", palette, enabled = !locked, accent = v == null) { vm.verify(w) }
+            if (c != null) {
+                SheetPill(if (copied == c.url) "Copied" else "Copy link", palette, accent = copied == c.url) { onCopy(c.url) }
+                OpenPageLink(c.url, palette, onOpen)
+            }
+            Spacer(Modifier.weight(1f))
+            Text(
+                "Remove", color = palette.muted, fontSize = 11.5.sp, fontWeight = FontWeight.Medium,
+                modifier = Modifier.alpha(if (locked) .35f else 1f).clip(CircleShape)
+                    .clickable(enabled = !locked, role = Role.Button, onClick = onRemove)
+                    .semantics { contentDescription = "Remove model" }
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+            )
+        }
+        if (v?.reply?.isNotBlank() == true) {
+            Text(
+                "Reply: ${v.reply.replace(Regex("\\s+"), " ").take(120)}", color = palette.muted.copy(alpha = .8f),
+                fontFamily = Mono, fontSize = 8.sp, lineHeight = 12.sp, modifier = Modifier.padding(top = 5.dp),
+            )
+        }
     }
 }
 
@@ -535,31 +941,183 @@ private fun SheetPill(label: String, palette: Palette, enabled: Boolean = true, 
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun StarterCard(
-    starter: StarterModel,
+internal fun NotesSheet(
+    vm: ChatStore,
+    onClose: () -> Unit,
     palette: Palette,
-    copied: Boolean,
-    onCopy: () -> Unit,
-    onOpen: () -> Unit,
+    initialQuery: String = "",
+    onExportNotes: (String, String) -> Unit,
 ) {
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(palette.bg.copy(alpha = .6f))
-            .border(1.dp, palette.border.copy(alpha = .55f), RoundedCornerShape(16.dp)).padding(13.dp),
+    var draft by rememberSaveable { mutableStateOf("") }
+    var query by rememberSaveable(initialQuery) { mutableStateOf(initialQuery) }
+    var editing by remember { mutableStateOf<Note?>(null) }
+    var editText by remember { mutableStateOf("") }
+    var pendingDelete by remember { mutableStateOf<Note?>(null) }
+    val search = query.trim()
+    val visible = vm.notes
+        .filter { search.isEmpty() || it.text.contains(search, true) }
+        .sortedByDescending { it.updatedAt }
+    val add: () -> Unit = { if (vm.addNote(draft)) draft = "" }
+
+    ModalBottomSheet(
+        onDismissRequest = onClose,
+        containerColor = palette.surface,
+        contentColor = palette.text,
+        scrimColor = palette.scrim,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        dragHandle = { BottomSheetDefaults.DragHandle(color = palette.border) },
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(starter.name, color = palette.text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
-                Text(starter.detail, color = palette.accent, fontFamily = Mono, fontSize = 9.sp, letterSpacing = .3.sp, modifier = Modifier.padding(top = 2.dp))
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()
+                .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    KickerFlag("PRIVATE NOTES", palette, accent = true)
+                    Spacer(Modifier.height(10.dp))
+                    Text("Notes", color = palette.text, fontSize = 29.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-1).sp)
+                }
+                Spacer(Modifier.width(10.dp))
+                SheetPill("Export notes .md", palette, enabled = vm.notes.isNotEmpty()) {
+                    val now = System.currentTimeMillis()
+                    onExportNotes(ChatExport.notesMarkdown(vm.notes, now), ChatExport.notesFileName(now))
+                }
             }
-            Spacer(Modifier.width(8.dp))
-            SheetPill(if (copied) "Copied" else "Copy link", palette, accent = copied, onClick = onCopy)
+            Text(
+                "Notes live in this app’s private storage. They work with or without a model, show up in sidebar search, and are never uploaded.",
+                color = palette.muted, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 6.dp),
+            )
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { draft = it.take(4000) },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text("Write a note…", color = palette.muted, fontSize = 13.sp) },
+                textStyle = TextStyle(color = palette.text, fontSize = 13.5.sp, lineHeight = 19.sp),
+                minLines = 2, maxLines = 6,
+                shape = RoundedCornerShape(16.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = palette.accent.copy(alpha = .7f),
+                    unfocusedBorderColor = palette.border.copy(alpha = .65f),
+                    cursorColor = palette.accent,
+                    focusedContainerColor = palette.bg.copy(alpha = .5f),
+                    unfocusedContainerColor = palette.bg.copy(alpha = .5f),
+                ),
+            )
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${draft.length} / 4000", color = palette.muted, fontFamily = Mono, fontSize = 8.5.sp, modifier = Modifier.weight(1f))
+                SheetPill("Save note", palette, enabled = draft.isNotBlank(), accent = true, onClick = add)
+            }
+            if (vm.notes.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(palette.bg)
+                        .border(1.dp, palette.border.copy(alpha = .6f), RoundedCornerShape(14.dp)).padding(start = 11.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("⌕", color = palette.muted, fontSize = 15.sp)
+                    BasicTextField(
+                        value = query, onValueChange = { query = it.take(80) },
+                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 11.dp), singleLine = true,
+                        textStyle = TextStyle(color = palette.text, fontSize = 13.sp), cursorBrush = SolidColor(palette.accent),
+                        decorationBox = { inner ->
+                            if (query.isEmpty()) Text("Search notes", color = palette.muted, fontSize = 13.sp)
+                            inner()
+                        },
+                    )
+                    if (query.isNotEmpty()) {
+                        Text(
+                            "×", color = palette.muted, fontSize = 16.sp,
+                            modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) { query = "" }
+                                .semantics { contentDescription = "Clear note search" }.padding(horizontal = 8.dp, vertical = 5.dp),
+                        )
+                    }
+                }
+            }
+            SectionLabel(if (search.isEmpty()) "SAVED  /  ${vm.notes.size}" else "MATCHES  /  ${visible.size} OF ${vm.notes.size}", palette)
+            if (visible.isEmpty()) {
+                Text(
+                    when {
+                        vm.notes.isEmpty() -> "No notes yet. Write one above — it stays on this phone."
+                        else -> "No notes match that search."
+                    },
+                    color = palette.muted, fontSize = 12.5.sp, lineHeight = 18.sp,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(palette.bg.copy(alpha = .55f))
+                        .border(1.dp, palette.border.copy(alpha = .5f), RoundedCornerShape(14.dp)).padding(13.dp),
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    visible.forEach { note ->
+                        val shape = RoundedCornerShape(15.dp)
+                        Column(
+                            Modifier.fillMaxWidth().clip(shape).background(palette.raised.copy(alpha = .75f))
+                                .border(1.dp, palette.border.copy(alpha = .45f), shape).padding(horizontal = 13.dp, vertical = 10.dp),
+                        ) {
+                            Text(note.text, color = palette.text, fontSize = 13.sp, lineHeight = 19.sp)
+                            Row(Modifier.fillMaxWidth().padding(top = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(timeAgo(note.updatedAt), color = palette.muted, fontFamily = Mono, fontSize = 8.sp, modifier = Modifier.weight(1f))
+                                Text(
+                                    "Edit", color = palette.accent, fontSize = 11.5.sp, fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) { editing = note; editText = note.text }
+                                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                                )
+                                Text(
+                                    "Delete", color = palette.muted, fontSize = 11.5.sp, fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) { pendingDelete = note }
+                                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
-        Text(starter.note, color = palette.muted, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 7.dp))
-        Text(
-            "Open page ↗", color = palette.accent, fontSize = 11.5.sp, fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(top = 7.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onOpen)
-                .padding(vertical = 3.dp, horizontal = 2.dp),
+    }
+
+    val edit = editing
+    if (edit != null) {
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            containerColor = palette.surface, titleContentColor = palette.text, textContentColor = palette.muted,
+            title = { Text("Edit note") },
+            text = {
+                OutlinedTextField(
+                    value = editText, onValueChange = { editText = it.take(4000) }, modifier = Modifier.fillMaxWidth(),
+                    textStyle = TextStyle(color = palette.text, fontSize = 13.5.sp, lineHeight = 19.sp), minLines = 3, maxLines = 8,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = palette.accent.copy(alpha = .7f), unfocusedBorderColor = palette.border.copy(alpha = .65f),
+                        cursorColor = palette.accent, focusedContainerColor = palette.bg.copy(alpha = .5f),
+                        unfocusedContainerColor = palette.bg.copy(alpha = .5f),
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { vm.updateNote(edit.id, editText); editing = null },
+                    colors = ButtonDefaults.textButtonColors(contentColor = palette.accent),
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editing = null }, colors = ButtonDefaults.textButtonColors(contentColor = palette.muted)) { Text("Cancel") }
+            },
+        )
+    }
+    val doomed = pendingDelete
+    if (doomed != null) {
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            containerColor = palette.surface, titleContentColor = palette.text, textContentColor = palette.muted,
+            title = { Text("Delete this note?") },
+            text = { Text("“${doomed.text.replace(Regex("\\s+"), " ").take(60)}” is removed from this phone.") },
+            confirmButton = {
+                TextButton(onClick = { vm.deleteNote(doomed.id); pendingDelete = null }, colors = ButtonDefaults.textButtonColors(contentColor = palette.warn)) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }, colors = ButtonDefaults.textButtonColors(contentColor = palette.muted)) { Text("Keep it") }
+            },
         )
     }
 }

@@ -1,6 +1,7 @@
 package app.offllm;
 public final class NativeEngine {
     static { System.loadLibrary("offllm"); }
+    public static native String cpuInfo();
     public static native long open(String path);
     public static native void close(long handle);
     public static native void cancel(long handle);

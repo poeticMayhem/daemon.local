@@ -4,6 +4,7 @@ fun interface TokenSink { fun emit(bytes: ByteArray) }
 
 object NativeEngine {
     init { System.loadLibrary("offllm") }
+    @JvmStatic external fun cpuInfo(): String
     @JvmStatic external fun open(path: String): Long
     @JvmStatic external fun close(handle: Long)
     @JvmStatic external fun cancel(handle: Long)

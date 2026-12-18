@@ -17,7 +17,10 @@ import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -33,7 +36,6 @@ data class ContextSnapshot(val tokens: Int, val limit: Int, val dropped: Int, va
 data class Persona(val id: String, val name: String, val tagline: String, val systemPrompt: String, val temperature: Float)
 data class Chat(val id: String, val title: String, val messages: List<Entry>, val pinned: Boolean = false, val updatedAt: Long = 0L)
 enum class AppTheme { OCEAN, BITMAP }
-data class StarterModel(val name: String, val detail: String, val note: String, val url: String)
 
 object Personas {
     val all = listOf(
@@ -44,15 +46,6 @@ object Personas {
         Persona("spark", "Spark", "Ideas, tangents, and creative leaps.", "You are a creative collaborator. Offer vivid, varied ideas and surprising connections, while staying useful and clear.", 1.0f),
     )
     fun byId(id: String?): Persona = all.firstOrNull { it.id == id } ?: all.first()
-}
-
-object Starters {
-    val all = listOf(
-        StarterModel("SmolLM2 135M Instruct", "Q4_K_M · ~105 MB · smoke test", "Tiny and quick. Good for checking that import and streaming work.", "https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/tree/main"),
-        StarterModel("Qwen3.5 2B", "Q4_K_M · ~1.3 GB · recommended", "The sweet spot for an iQOO Neo 6. Start with a 2K context.", "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/tree/main"),
-        StarterModel("Qwen3.5 4B", "Q4 · ~2.5 GB · advanced trial", "Heavier reasoning model. Try only after 2B works well on your phone.", "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/tree/main"),
-        StarterModel("More GGUF instruct models", "Browse Hugging Face", "Pick a text Instruct GGUF, not an mmproj file, and prefer Q4 or smaller.", "https://huggingface.co/models?search=gguf%20instruct"),
-    )
 }
 
 private data class RunResult(val frame: LiveFrame, val rate: Float?, val error: Throwable?, val context: ContextSnapshot?)
@@ -130,9 +123,14 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
     var firstMs by mutableStateOf<Long?>(null); private set
     var contextSnapshot by mutableStateOf<ContextSnapshot?>(null); private set
     var trainedLimit by mutableStateOf(0); private set
+    var notes by mutableStateOf(readNotes()); private set
+    var device by mutableStateOf(AndroidProbe.probe(app)); private set
+    var verifications by mutableStateOf(readVerifications()); private set
+    var lastLoadMs by mutableStateOf<Long?>(null); private set
 
     val showOnboarding: Boolean get() = !onboarded || replayingOnboarding
     val effectiveContext: Int get() = if (trainedLimit > 0) minOf(trainedLimit, context) else context
+    val plan: SetupPlan get() = Advisor.recommend(device, models, verifications)
     val live = MutableStateFlow(LiveFrame())
 
     private fun activeChat(): Chat? = chats.firstOrNull { it.id == activeId }
@@ -190,6 +188,100 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
         val a = JSONArray()
         models.forEach { a.put(JSONObject().put("id", it.id).put("name", it.name).put("bytes", it.bytes)) }
         prefs.edit().putString("models", a.toString()).apply()
+    }
+
+    private fun readNotes(): List<Note> = runCatching {
+        val a = JSONArray(prefs.getString("notes", "[]"))
+        List(a.length()) { i ->
+            val x = a.getJSONObject(i)
+            Note(x.getString("id"), x.getString("text"), x.optLong("updatedAt", 0L))
+        }.filter { it.id.matches(Regex("[a-f0-9-]{36}")) && it.text.isNotBlank() }
+    }.getOrDefault(emptyList())
+
+    private fun persistNotes() {
+        val a = JSONArray()
+        notes.forEach { a.put(JSONObject().put("id", it.id).put("text", it.text).put("updatedAt", it.updatedAt)) }
+        prefs.edit().putString("notes", a.toString()).apply()
+    }
+
+    fun addNote(text: String): Boolean {
+        val body = text.trim()
+        if (body.isBlank()) return false
+        notes = listOf(Note(UUID.randomUUID().toString(), body.take(4000), System.currentTimeMillis())) + notes
+        persistNotes()
+        return true
+    }
+
+    fun updateNote(id: String, text: String) {
+        val body = text.trim()
+        if (body.isBlank()) { deleteNote(id); return }
+        notes = notes.map { if (it.id == id) it.copy(text = body.take(4000), updatedAt = System.currentTimeMillis()) else it }
+        persistNotes()
+    }
+
+    fun deleteNote(id: String) {
+        notes = notes.filterNot { it.id == id }
+        persistNotes()
+    }
+
+    private fun readVerifications(): Map<String, VerificationResult> = runCatching {
+        val root = JSONObject(prefs.getString("verifications", "{}"))
+        val out = mutableMapOf<String, VerificationResult>()
+        val keys = root.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            if (!key.matches(Regex("[a-f0-9-]{36}"))) continue
+            val x = root.optJSONObject(key) ?: continue
+            out[key] = VerificationResult(
+                weightId = x.optString("weightId", key),
+                candidateId = x.optString("candidateId", "").ifBlank { null },
+                engineId = x.optString("engineId", ""),
+                context = x.optInt("context", 0),
+                loadMs = x.optLong("loadMs", 0L),
+                firstTokenMs = x.optLong("firstTokenMs", 0L),
+                decodeTps = x.optDouble("decodeTps", 0.0).toFloat(),
+                tokens = x.optInt("tokens", 0),
+                promptTokens = x.optInt("promptTokens", 0),
+                availBeforeMb = x.optInt("availBeforeMb", 0),
+                availAfterMb = x.optInt("availAfterMb", 0),
+                lowMemory = x.optBoolean("lowMemory", false),
+                success = x.optBoolean("success", false),
+                correct = x.optBoolean("correct", false),
+                timedOut = x.optBoolean("timedOut", false),
+                message = x.optString("message", ""),
+                testedAt = x.optLong("testedAt", 0L),
+                weightBytes = x.optLong("weightBytes", 0L),
+                reply = x.optString("reply", ""),
+            )
+        }
+        out
+    }.getOrDefault(emptyMap())
+
+    private fun persistVerifications() {
+        val root = JSONObject()
+        verifications.forEach { (key, r) ->
+            root.put(
+                key,
+                JSONObject().put("weightId", r.weightId).put("candidateId", r.candidateId ?: "")
+                    .put("engineId", r.engineId).put("context", r.context).put("loadMs", r.loadMs)
+                    .put("firstTokenMs", r.firstTokenMs).put("decodeTps", r.decodeTps.toDouble())
+                    .put("tokens", r.tokens).put("promptTokens", r.promptTokens)
+                    .put("availBeforeMb", r.availBeforeMb).put("availAfterMb", r.availAfterMb)
+                    .put("lowMemory", r.lowMemory).put("success", r.success).put("correct", r.correct)
+                    .put("timedOut", r.timedOut).put("message", r.message).put("testedAt", r.testedAt)
+                    .put("weightBytes", r.weightBytes).put("reply", r.reply),
+            )
+        }
+        prefs.edit().putString("verifications", root.toString()).apply()
+    }
+
+    fun refreshDevice() {
+        val fresh = AndroidProbe.probe(getApplication())
+        device = if (current == null) fresh else fresh.copy(
+            availRamMb = device.availRamMb,
+            totalRamMb = if (device.totalRamMb > 0) device.totalRamMb else fresh.totalRamMb,
+            lowMemory = device.lowMemory,
+        )
     }
 
     private fun ensureActive(): Chat {
@@ -315,6 +407,7 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
     private suspend fun activate(weight: Weight) {
         val old = handle
         handle = 0
+        val started = SystemClock.elapsedRealtime()
         val new = try {
             withContext(work) {
                 if (old != 0L) NativeEngine.close(old)
@@ -323,6 +416,7 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
             }
         } catch (e: Throwable) { current = null; trainedLimit = 0; contextSnapshot = null; throw e }
         handle = new.first; trainedLimit = new.second; current = weight; resetRunStats()
+        lastLoadMs = SystemClock.elapsedRealtime() - started
     }
 
     fun load(weight: Weight) {
@@ -348,8 +442,109 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
                     if (file.exists() && !file.delete()) throw IOException("Could not remove this model.")
                 }
                 models = models.filterNot { it.id == weight.id }; persistModels()
+                if (verifications.containsKey(weight.id)) {
+                    verifications = verifications - weight.id; persistVerifications()
+                }
+                refreshDevice()
             } catch (e: Exception) { error = e.message ?: "Could not remove model." }
             finally { busy = null }
+        }
+    }
+
+    fun verify(weight: Weight) {
+        if (busy != null || isGenerating || closed) return
+        val app = getApplication<Application>()
+        val selection = Engines.resolve(device)
+        val candidate = ModelCatalog.match(weight)
+        val offered = ChatRules.contextSize(
+            if (candidate != null) Advisor.suggestContext(device, selection, candidate)
+            else Advisor.suggestContext(device, selection, weight),
+        )
+        viewModelScope.launch {
+            busy = "Testing ${weight.label}…"; error = null
+            val before = AndroidProbe.ram(app)
+            val started = SystemClock.elapsedRealtime()
+            var genStart = 0L
+            var loadMs = 0L
+            var pieces = 0
+            var firstAt = 0L
+            var lastAt = 0L
+            var timedOut = false
+            var failure: Throwable? = null
+            var reply = ""
+            var promptTokens = 0
+            var testedContext = 0
+            var watchdog: Job? = null
+            try {
+                if (current != weight || handle == 0L) {
+                    lastLoadMs = null
+                    activate(weight)
+                    loadMs = lastLoadMs ?: (SystemClock.elapsedRealtime() - started)
+                }
+                val engine = handle
+                testedContext = minOf(offered, if (trainedLimit > 0) trainedLimit else offered)
+                val out = ByteArrayOutputStream()
+                NativeEngine.resetStop(engine)
+                genStart = SystemClock.elapsedRealtime()
+                watchdog = launch {
+                    delay(Advisor.TEST_TIMEOUT_MS)
+                    timedOut = true
+                    if (handle != 0L) NativeEngine.cancel(engine)
+                }
+                failure = withContext(work) {
+                    runCatching {
+                        NativeEngine.generate(
+                            engine,
+                            arrayOf("system".encodeToByteArray(), "user".encodeToByteArray()),
+                            arrayOf(Advisor.TEST_SYSTEM.encodeToByteArray(), Advisor.TEST_PROMPT.encodeToByteArray()),
+                            testedContext, Advisor.TEST_MAX_OUTPUT, 0f,
+                        ) { bytes ->
+                            out.write(bytes)
+                            pieces++
+                            val now = SystemClock.elapsedRealtime()
+                            if (firstAt == 0L) firstAt = now
+                            lastAt = now
+                        }
+                    }.exceptionOrNull()
+                }
+                watchdog.cancel()
+                if (engine != 0L) {
+                    val stat = NativeEngine.contextStats(engine)
+                    promptTokens = if (stat.size == 4) stat[0] else 0
+                }
+                reply = out.toByteArray().decodeToString().trim().trimEnd('\uFFFD').take(240)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                failure = e
+            } finally {
+                watchdog?.cancel()
+            }
+            val after = AndroidProbe.ram(app)
+            val firstMs = if (firstAt > 0 && genStart > 0) (firstAt - genStart).coerceAtLeast(0L) else 0L
+            val decodeWindow = if (lastAt > firstAt && pieces > 1) lastAt - firstAt else 0L
+            val tps = if (decodeWindow > 0) (pieces - 1) * 1000f / decodeWindow else 0f
+            val success = failure == null && !timedOut && pieces > 0
+            val correct = reply.isNotBlank() && reply.any { it.isDigit() }
+            val message = Advisor.messageFor(
+                success = success, timedOut = timedOut, tokens = pieces, decodeTps = tps, firstTokenMs = firstMs,
+                loadMs = loadMs, availBeforeMb = before.availMb, availAfterMb = after.availMb,
+                lowMemory = after.lowMemory || before.lowMemory, correct = correct, error = failure?.message,
+            )
+            val result = VerificationResult(
+                weightId = weight.id, candidateId = candidate?.id, engineId = selection.engine?.id.orEmpty(),
+                context = if (testedContext > 0) testedContext else offered, loadMs = loadMs, firstTokenMs = firstMs,
+                decodeTps = tps, tokens = pieces, promptTokens = promptTokens, availBeforeMb = before.availMb,
+                availAfterMb = after.availMb, lowMemory = after.lowMemory || before.lowMemory, success = success,
+                correct = correct, timedOut = timedOut, message = message, testedAt = System.currentTimeMillis(),
+                weightBytes = weight.bytes, reply = reply,
+            )
+            verifications = verifications + (weight.id to result)
+            persistVerifications()
+            if (result.verdict == Verdict.PASS && result.context != context && result.context in listOf(1024, 2048, 4096, 8192, 16384)) {
+                updateContext(result.context)
+            }
+            busy = null
         }
     }
 
@@ -360,11 +555,9 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
 
     private fun memoryAllows(): Boolean {
         if (effectiveContext <= 4096) return true
-        val mi = ActivityManager.MemoryInfo()
-        val manager = getApplication<Application>().getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-        manager.getMemoryInfo(mi)
-        val floor = if (effectiveContext > 8192) 2048L else 1152L
-        if (mi.lowMemory || mi.availMem < floor * 1024L * 1024L) {
+        val ram = AndroidProbe.ram(getApplication())
+        val floor = if (effectiveContext > 8192) 2048 else 1152
+        if (ram.lowMemory || ram.availMb < floor) {
             error = "Not enough free memory to try this extended context. Pick 4K or smaller in Models."
             return false
         }

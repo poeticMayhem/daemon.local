@@ -6,23 +6,31 @@ The display name is **Dæmon.Local**; use `daemon.local` for the repository name
 
 Dæmon.Local is a native Android app for bringing your own text chat GGUF and running it on the device. It has no internet permission, cloud fallback, account, telemetry, or bundled model weights.
 
-## What is in 0.2.0
+## What is in 0.3.0
 
+- **Adaptive setup.** The app reads the phone's real capabilities — ABI, CPU features from the kernel aux vector, cores, free RAM, free storage, GPU — and picks an engine build, a suggested model, and a context window from those readings, never from the device name. If the packaged engine's features cannot be confirmed, it says so instead of assuming. See [adaptive setup](docs/ADAPTIVE_SETUP.md).
+- **Verify on this phone.** Each model gets a short fixed local test in **Models** that measures load time, first-token time, decode tok/s, and memory left, then labels it *Verified*, *Slow*, *Unstable*, or *Failed* with a plain explanation. A 4B model is recommended only after it passes; a slow 2B falls back to SmolLM2 135M. Verification results persist per file.
+- **Notes and export.** A local notes sheet (add, edit, delete, search; notes also appear in sidebar search) and Markdown export of a conversation, the notes, or everything via the system file picker. No storage permission is requested.
+- **Works without a model.** Chats, notes, search, personas, and export stay usable when no engine or model fits, and the app says so rather than failing silently. There is still no cloud fallback and no internet permission.
 - **Animated onboarding.** Five short, swipeable acts introduce on-device inference with generated ASCII and halftone scenes (globe, vault, chip, wave) drawn from code, not images or video. The last act assembles the ram-skull sigil glyph by glyph. Tapping the scene sends ripples through it. Respects Android's “remove animations” setting.
 - **Two themes.** *Ocean Dark* and *Bitmap Light*, selectable during onboarding or from the chat sidebar. The live scene, typography, and system bar icons follow the theme.
 - **Personas.** Dæmon, Forge, Tutor, Draft, and Spark each set a system prompt and a sampling temperature. Pick one from the persona pill above the composer.
 - **Multiple chats.** A sidebar holds every conversation with search, pin, delete, and clear. History from 0.1.x is migrated automatically to the first chat.
 - **Richer replies.** Headings, lists, quotes, rules, fenced code blocks, and inline bold/italic/code/links render in place. Reasoning models get a foldable “thinking” panel that streams live and collapses when the answer starts. Every answer can be copied or regenerated.
-- **Starter model cards.** Ready-made Hugging Face links for a smoke-test model and for Qwen3.5 2B/4B, with copy-link buttons. The app still has no internet permission: links open in your browser.
+- **Model catalog.** Suggested, in-place, and browsable GGUF entries for SmolLM2 135M Instruct and Qwen3.5 2B/4B with fit badges, copy-link buttons, and context suggestions. The app still has no internet permission: links open in your browser.
 - **Sampling controls.** Top-k 40, top-p 0.90, min-p 0.05, and per-persona temperature clamped to 0–1.5 on the native side.
+
+## What was in 0.2.0
+
+Onboarding, two themes, personas, multiple chats, Markdown rendering, starter model cards, and the 0.2.0 sampler defaults.
 
 ## Run it
 
 1. Install the test APK on a 64-bit ARM Android phone (Android 8.0+).
 2. Put a text **Instruct** GGUF in Downloads before going offline. On the iQOO Neo 6, start with [Qwen3.5 2B Q4_K_M](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/tree/main). A smaller [SmolLM2 135M Instruct Q4_K_M](https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/tree/main) is a low-cost smoke-test model, not a reasoning recommendation. Choose the text GGUF, not an `mmproj` file.
 3. Turn on airplane mode. In Dæmon.Local, use **Set up a model → Import GGUF** and select the file. Leave enough free storage for the original and the private copy.
-4. When the model is ready, send a prompt. Try **Stop** while text is streaming. Close and reopen the app to check chat history. You can reload your imported models from **Models** without copying them again.
-5. For a model that fails to fit, start at **1K** context or choose a smaller quantization. Inference is CPU-only in this version.
+4. When the model is ready, open **Models** and tap **Test** to run the short on-device verification; send a prompt. Try **Stop** while text is streaming. Close and reopen the app to check chat history. You can reload your imported models from **Models** without copying them again. Notes and Markdown export live in the sidebar and work with or without a model.
+5. If a model is blocked or fails its test, the Models sheet explains why — start at **1K** context, choose a smaller quantization, or pick SmolLM2 135M. Inference is CPU-only in this version.
 
 ## Build from this repository
 
@@ -57,9 +65,11 @@ This invokes the same JNI source and tests both streamed bytes and cooperative c
 ## Platform boundaries
 
 - Android runs the pinned native engine with an ABI-specific library. The default build script produces ARM64; set `OFFLLM_ABI=x86_64` for an emulator build. Both can be packaged in the same APK.
+- The engine catalog also names baseline-arm64, iOS Metal, and web WebGPU/WebAssembly builds, and the setup policy already accepts those profiles, but this repository's APK ships only the ARM64 CPU engine. See [adaptive setup](docs/ADAPTIVE_SETUP.md).
 - Choosing a CPU library is not the same as choosing a model. Context is capped by both the requested window and the model’s declared limit. The 8K/16K choices are experimental, not promises for a given phone.
-- Sample links in the starter cards open your browser through a normal `VIEW` intent; the app itself holds no `INTERNET` permission and sends nothing.
-- iOS and web aren't part of this Android build. A future browser version needs its own inference backend and a browser-specific performance check. The Android APK cannot run in a browser.
+- Model links in the catalog open your browser through a normal `VIEW` intent; the app itself holds no `INTERNET` permission and sends nothing.
+- iOS and web aren't part of this Android build. A future browser or iOS version needs its own inference backend and a browser/device-specific performance check. The Android APK cannot run in a browser or on iOS.
+- Readiness is decided from readings and the local verification test; model names, manufacturer, and price are never inputs to the recommendation.
 
 ## Source and licenses
 

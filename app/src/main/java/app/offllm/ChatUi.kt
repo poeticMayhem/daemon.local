@@ -1,8 +1,10 @@
 package app.offllm
 
 import android.animation.ValueAnimator
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -56,6 +58,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -92,6 +95,7 @@ internal fun ChatScreen(vm: ChatStore) {
     val motion = remember { ValueAnimator.areAnimatorsEnabled() }
     var sheet by rememberSaveable { mutableStateOf(false) }
     var personasSheet by rememberSaveable { mutableStateOf(false) }
+    var notesSheet by rememberSaveable { mutableStateOf(false) }
     var sidebar by rememberSaveable { mutableStateOf(false) }
     var about by rememberSaveable { mutableStateOf(false) }
     var clear by rememberSaveable { mutableStateOf(false) }
@@ -99,14 +103,32 @@ internal fun ChatScreen(vm: ChatStore) {
     val live by vm.live.collectAsState()
     val focus = LocalFocusManager.current
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     val picker = rememberLauncherForActivityResult(OpenDocument()) { uri -> if (uri != null) vm.imported(uri) }
     val openFile = { picker.launch(arrayOf("*/*")) }
+    var exportText by remember { mutableStateOf("") }
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { uri ->
+        if (uri != null) {
+            val ok = runCatching {
+                val out = context.contentResolver.openOutputStream(uri, "wt") ?: error("Could not open the file.")
+                out.use { it.write(exportText.toByteArray(Charsets.UTF_8)) }
+            }.isSuccess
+            Toast.makeText(context, if (ok) "Exported as Markdown" else "Export failed — try another folder", Toast.LENGTH_SHORT).show()
+        }
+    }
+    val startExport: (String, String) -> Unit = { text, name ->
+        exportText = text
+        runCatching { exportLauncher.launch(name) }.onFailure {
+            Toast.makeText(context, "No file picker available for export", Toast.LENGTH_SHORT).show()
+        }
+    }
     val chatState = rememberLazyListState()
     val active = vm.current
     val busy = vm.busy
     val messages = vm.messages
+    val plan = vm.plan
     val visibleCount = messages.size + if (vm.isGenerating) 1 else 0
-    val overlays = sheet || personasSheet || sidebar || about
+    val overlays = sheet || personasSheet || notesSheet || sidebar || about
     val dimTarget = when {
         overlays -> 0.40f
         visibleCount == 0 -> 1f
@@ -201,7 +223,7 @@ internal fun ChatScreen(vm: ChatStore) {
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.Bottom) {
                     item {
                         FirstRun(
-                            ready = active != null, free = busy == null, palette = palette,
+                            ready = active != null, free = busy == null, plan = plan, palette = palette,
                             onSetup = { focus.clearFocus(); sheet = true }, onPick = { draft = it },
                         )
                     }
@@ -283,6 +305,15 @@ internal fun ChatScreen(vm: ChatStore) {
                 onClose = { sidebar = false },
                 onModels = { sidebar = false; sheet = true },
                 onPersonas = { sidebar = false; personasSheet = true },
+                onNotes = { sidebar = false; notesSheet = true },
+                onExport = {
+                    sidebar = false
+                    val chat = vm.chats.firstOrNull { it.id == vm.activeId }
+                    if (chat != null && chat.messages.isNotEmpty()) {
+                        val now = System.currentTimeMillis()
+                        startExport(ChatExport.chatMarkdown(chat, vm.persona, now), ChatExport.fileName(chat.title, now))
+                    }
+                },
                 onReplay = { sidebar = false; vm.replayOnboarding() },
                 onAbout = { sidebar = false; about = true },
             )
@@ -291,6 +322,7 @@ internal fun ChatScreen(vm: ChatStore) {
 
     if (sheet) ModelsSheet(vm, onClose = { sheet = false }, onPick = openFile, palette = palette)
     if (personasSheet) PersonasSheet(vm, onClose = { personasSheet = false }, palette = palette)
+    if (notesSheet) NotesSheet(vm, onClose = { notesSheet = false }, palette = palette) { text, name -> startExport(text, name) }
     if (about) AboutDialog(onClose = { about = false }, palette = palette)
     if (clear) {
         ClearChatDialog(
@@ -397,7 +429,7 @@ internal fun ContextRail(snapshot: ContextSnapshot?, capacity: Int, palette: Pal
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FirstRun(ready: Boolean, free: Boolean, onSetup: () -> Unit, onPick: (String) -> Unit, palette: Palette) {
+private fun FirstRun(ready: Boolean, free: Boolean, plan: SetupPlan, onSetup: () -> Unit, onPick: (String) -> Unit, palette: Palette) {
     Column(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 34.dp, bottom = 14.dp), horizontalAlignment = Alignment.Start) {
         KickerFlag(if (ready) "LOCAL SESSION / READY" else "LOCAL SESSION / 00", palette, accent = true)
         Spacer(Modifier.height(12.dp))
@@ -426,10 +458,28 @@ private fun FirstRun(ready: Boolean, free: Boolean, onSetup: () -> Unit, onPick:
                 }
                 Text("↗", color = palette.accent, fontSize = 20.sp, fontWeight = FontWeight.Medium)
             }
-            Spacer(Modifier.height(11.dp))
+            Spacer(Modifier.height(9.dp))
+            val rec = plan.recommended
+            if (plan.canRunModels && rec != null) {
+                val v = rec.verification
+                val detail = buildString {
+                    append(rec.candidate.name).append(" · ").append(shortContext(rec.context)).append(" context")
+                    if (v != null && rec.verdict == Verdict.PASS) append(" · verified ").append(formatTps(v.decodeTps)).append(" tok/s")
+                    else append(" · not yet verified")
+                }
+                Text(
+                    detail, color = palette.accent, fontFamily = Mono, fontSize = 9.sp, lineHeight = 13.sp,
+                    letterSpacing = .2.sp, modifier = Modifier.padding(start = 2.dp, bottom = 9.dp),
+                )
+            } else {
+                Text(
+                    plan.warnings.firstOrNull() ?: plan.summary, color = palette.warn, fontSize = 11.sp, lineHeight = 16.sp,
+                    modifier = Modifier.padding(start = 2.dp, bottom = 9.dp, end = 8.dp),
+                )
+            }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(Modifier.size(6.dp).background(palette.accent, CircleShape))
-                Text("No internet permission  ·  no account  ·  starter models inside", color = palette.muted, fontFamily = Mono, fontSize = 8.5.sp, letterSpacing = .2.sp)
+                Text("No internet permission  ·  no account  ·  works without a model: notes, history, export", color = palette.muted, fontFamily = Mono, fontSize = 8.5.sp, letterSpacing = .2.sp)
             }
         } else {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

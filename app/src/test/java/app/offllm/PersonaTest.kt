@@ -14,8 +14,9 @@ class PersonaTest {
         assertEquals("forge", Personas.byId("forge").id)
         assertEquals("daemon", Personas.byId(null).id)
     }
-    @Test fun starterModelsPointAtHttpsPages() {
-        assertTrue(Starters.all.isNotEmpty())
-        assertTrue(Starters.all.all { it.url.startsWith("https://") && it.name.isNotBlank() && it.detail.isNotBlank() && it.note.isNotBlank() })
+    @Test fun catalogModelsPointAtHttpsPages() {
+        assertTrue(ModelCatalog.all.isNotEmpty())
+        assertTrue(ModelCatalog.all.all { it.url.startsWith("https://") && it.name.isNotBlank() && it.quant.isNotBlank() && it.note.isNotBlank() && it.fileMb > 0 && it.kvKbPerToken > 0 })
+        assertTrue(ModelCatalog.BROWSE_URL.startsWith("https://"))
     }
 }

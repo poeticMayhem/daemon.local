@@ -6,6 +6,9 @@
 #include <string>
 #include <algorithm>
 #include <thread>
+#if defined(__linux__)
+#include <sys/auxv.h>
+#endif
 #include "llama.h"
 
 struct Engine {
@@ -28,6 +31,30 @@ static void fail(JNIEnv * env, const char * message) {
 }
 static bool aborted(void * v) { return static_cast<Engine *>(v)->cancelled.load(); }
 
+extern "C" JNIEXPORT jstring JNICALL
+Java_app_offllm_NativeEngine_cpuInfo(JNIEnv * env, jclass) {
+    std::string out = "unknown";
+#if defined(__aarch64__)
+    out = "aarch64";
+#if defined(__linux__)
+    unsigned long hw = getauxval(AT_HWCAP);
+    unsigned long hw2 = getauxval(AT_HWCAP2);
+    if (hw & (1UL << 1)) out += ",asimd";
+    if (hw & (1UL << 9)) out += ",fp16";
+    if (hw & (1UL << 10)) out += ",asimdhp";
+    if (hw & (1UL << 20)) out += ",asimddp";
+    if (hw2 & (1UL << 13)) out += ",i8mm";
+    if (hw2 & (1UL << 14)) out += ",bf16";
+#endif
+#elif defined(__arm__)
+    out = "arm";
+#elif defined(__x86_64__)
+    out = "x86_64";
+#elif defined(__i386__)
+    out = "x86";
+#endif
+    return env->NewStringUTF(out.c_str());
+}
 extern "C" JNIEXPORT jlong JNICALL
 Java_app_offllm_NativeEngine_open(JNIEnv * env, jclass, jstring filename) {
     static const bool ready=[](){llama_backend_init();return true;}(); (void)ready;
