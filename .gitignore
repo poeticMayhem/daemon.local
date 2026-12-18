@@ -1,0 +1,13 @@
+.gradle/
+.kotlin/
+**/build/
+local.properties
+*.jks
+*.keystore
+*.gguf
+*.apk
+.idea/
+.DS_Store
+
+/third_party/llama.cpp-*.tar.gz
+/third_party/llama.cpp-*.tar.gz.tmp.*
