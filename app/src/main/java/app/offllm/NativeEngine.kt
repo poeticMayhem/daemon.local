@@ -1,4 +1,4 @@
-package app.offllm
+package app.offllm;
 
 fun interface TokenSink { fun emit(bytes: ByteArray) }
 
@@ -12,6 +12,6 @@ object NativeEngine {
     @JvmStatic external fun contextStats(handle: Long): IntArray
     @JvmStatic external fun generate(
         handle: Long, roles: Array<ByteArray>, content: Array<ByteArray>,
-        context: Int, maxOutput: Int, sink: TokenSink,
+        context: Int, maxOutput: Int, temperature: Float, sink: TokenSink,
     )
 }

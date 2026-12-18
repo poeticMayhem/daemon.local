@@ -73,7 +73,7 @@ static std::string bytesOf(JNIEnv *env,jbyteArray bytes){
 
 extern "C" JNIEXPORT void JNICALL
 Java_app_offllm_NativeEngine_generate(JNIEnv * env, jclass, jlong pointer, jobjectArray jroles, jobjectArray jmessages,
-                                   jint contextSize, jint outputLimit, jobject sink) {
+                                   jint contextSize, jint outputLimit, jfloat temperature, jobject sink) {
     auto * e = reinterpret_cast<Engine *>(pointer);
     if (!e || !sink) { fail(env,"Load a model first."); return; }
     e->used=e->capacity=e->omitted=e->reserve=0;
@@ -129,9 +129,11 @@ Java_app_offllm_NativeEngine_generate(JNIEnv * env, jclass, jlong pointer, jobje
     if(!context){fail(env,"Not enough memory for this context. Try 1024 tokens or a smaller model.");return;}
     std::unique_ptr<llama_sampler,decltype(&llama_sampler_free)> sampler(
         llama_sampler_chain_init(llama_sampler_chain_default_params()),llama_sampler_free);
+    const float heat = (temperature != temperature) ? .55f : std::clamp(static_cast<float>(temperature), 0.0f, 1.5f);
     llama_sampler_chain_add(sampler.get(),llama_sampler_init_top_k(40));
     llama_sampler_chain_add(sampler.get(),llama_sampler_init_top_p(.90f,1));
-    llama_sampler_chain_add(sampler.get(),llama_sampler_init_temp(.55f));
+    llama_sampler_chain_add(sampler.get(),llama_sampler_init_min_p(.05f,1));
+    llama_sampler_chain_add(sampler.get(),llama_sampler_init_temp(heat));
     llama_sampler_chain_add(sampler.get(),llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
     const jclass klass=env->GetObjectClass(sink);
     const jmethodID emit=env->GetMethodID(klass,"emit","([B)V");

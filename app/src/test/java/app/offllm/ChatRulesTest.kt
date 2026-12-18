@@ -17,11 +17,11 @@ class ChatRulesTest {
         assertEquals(2048, ChatRules.contextSize(32768))
     }
     @Test fun separatesReasoningFromTheAnswer() {
-        val visible = ChatRules.display("<think>Do the addition.</think> 4")
+        val visible = ChatRules.display("\u003cthink\u003eDo the addition.\u003c/think\u003e 4")
         assertEquals("4", visible.answer)
         assertEquals("Do the addition.", visible.reasoning)
         assertFalse(visible.reasoningOpen)
-        assertTrue(ChatRules.display("<think>Working").reasoningOpen)
+        assertTrue(ChatRules.display("\u003cthink\u003eWorking").reasoningOpen)
         assertEquals("normal answer", ChatRules.display("normal answer").answer)
     }
     @Test fun promptDropsUnansweredOldTurnsAndKeepsNewPrompt() {
@@ -30,5 +30,44 @@ class ChatRulesTest {
         val result = ChatRules.promptFor(input,"next")
         assertEquals(listOf("system","user","assistant","user"),result.map{it.role})
         assertEquals(listOf("kept","answer","next"),result.drop(1).map{it.text})
+    }
+    @Test fun promptUsesTheSelectedPersonaSystemPrompt() {
+        val input = listOf(Entry("user", "q1"), Entry("assistant", "a1"))
+        val result = ChatRules.promptFor(input, "q2", "You are Forge.")
+        assertEquals("system", result.first().role)
+        assertEquals("You are Forge.", result.first().text)
+        assertEquals(listOf("q1", "a1", "q2"), result.drop(1).map { it.text })
+    }
+    @Test fun blankSystemPromptFallsBackToDefault() {
+        assertEquals(ChatRules.DEFAULT_SYSTEM, ChatRules.promptFor(emptyList(), "hi", "   ").first().text)
+        assertEquals(ChatRules.DEFAULT_SYSTEM, ChatRules.promptFor(emptyList(), "hi").first().text)
+    }
+    @Test fun promptIgnoresDanglingAndBlankTurns() {
+        val input = listOf(
+            Entry("user", "q1"), Entry("assistant", "a1"),
+            Entry("user", "dangling"), Entry("assistant", "   "), Entry("user", "q2"),
+        )
+        val result = ChatRules.promptFor(input, "next")
+        assertEquals(listOf("system", "user", "assistant", "user"), result.map { it.role })
+        assertEquals(listOf("q1", "a1", "next"), result.drop(1).map { it.text })
+    }
+    @Test fun titleShortensAndCollapsesWhitespace() {
+        assertEquals("New chat", ChatRules.titleFor("   "))
+        assertEquals("hello world", ChatRules.titleFor(" hello\n  world "))
+        val title = ChatRules.titleFor("a".repeat(60))
+        assertEquals(41, title.length)
+        assertTrue(title.endsWith("…"))
+    }
+    @Test fun snippetPrefersTheAnswerThenReasoning() {
+        assertEquals(
+            "The final answer is 4.",
+            ChatRules.snippet(listOf(Entry("assistant", "\u003cthink\u003eThinking step by step.\u003c/think\u003eThe final answer is 4."))),
+        )
+        assertEquals(
+            "Still thinking",
+            ChatRules.snippet(listOf(Entry("assistant", "\u003cthink\u003eStill thinking"))),
+        )
+        assertEquals("hello", ChatRules.snippet(listOf(Entry("user", "hello"))))
+        assertEquals("", ChatRules.snippet(emptyList()))
     }
 }

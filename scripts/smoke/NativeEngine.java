@@ -8,5 +8,5 @@ public final class NativeEngine {
     public static native int contextLimit(long handle);
     public static native int[] contextStats(long handle);
     public static native void generate(long handle, byte[][] roles, byte[][] prompt,
-                                       int context, int limit, TokenSink sink);
+                                       int context, int limit, float temperature, TokenSink sink);
 }
