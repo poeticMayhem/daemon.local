@@ -6,7 +6,17 @@ The display name is **Dæmon.Local**; use `daemon.local` for the repository name
 
 Dæmon.Local is a native Android app for bringing your own text chat GGUF and running it on the device. It has no internet permission, cloud fallback, account, telemetry, or bundled model weights.
 
-## What is in 0.3.0
+## What is in 0.4.0
+
+- **Settings sheet.** Open it from the sidebar. Toggle **Screen privacy** (Android's secure-window flag blocks screenshots and screen recording of the app), **Copy diagnostics** (readings, engine, plan, test results, and counts — no chats, prompts, or note text), and **Wipe all local data** behind a confirmation. The sheet shows the version and the no-cloud statement.
+- **Drafts, rename, undo.** Typing is saved as a per-chat draft and restored after leaving or restarting; sending clears it. Chats can be renamed, and deleting one shows a 7-second **Undo**.
+- **Backup and sharing.** **Export all** writes a single timestamped Markdown backup of chats and notes (`daemon-local-backup-YYYYMMDD-HHmm.md`). Dæmon.Local is also a system share target for plain text: shared text opens in a new chat's draft.
+- **Safer import and generation.** Importing a GGUF copies it in chunks with progress, refuses duplicates and split GGUF files, and checks free space first. During generation, available RAM is sampled; if the phone runs very low on memory the app stops and says so instead of being killed silently.
+- **Power awareness.** A POWER line on the *This device* card shows thermal status and battery level/charging, and the setup advisor warns (without blocking) when the phone is thermally throttled or the battery is low.
+- **Model library details.** Rows show size, detected quantization (e.g. `Q4_K_M`, `Q8_0`), and parameter profile; unrecognized files are labeled “custom GGUF”.
+- **CI.** A GitHub Actions workflow runs the JVM unit tests on JDK 17.
+
+## What was in 0.3.0
 
 - **Adaptive setup.** The app reads the phone's real capabilities — ABI, CPU features from the kernel aux vector, cores, free RAM, free storage, GPU — and picks an engine build, a suggested model, and a context window from those readings, never from the device name. If the packaged engine's features cannot be confirmed, it says so instead of assuming. See [adaptive setup](docs/ADAPTIVE_SETUP.md).
 - **Verify on this phone.** Each model gets a short fixed local test in **Models** that measures load time, first-token time, decode tok/s, and memory left, then labels it *Verified*, *Slow*, *Unstable*, or *Failed* with a plain explanation. A 4B model is recommended only after it passes; a slow 2B falls back to SmolLM2 135M. Verification results persist per file.

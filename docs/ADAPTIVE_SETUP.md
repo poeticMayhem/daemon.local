@@ -12,6 +12,8 @@ Dæmon.Local decides what to suggest a phone can run from **measured device read
 | `totalRamMb` / `availRamMb` / `lowMemory` | `ActivityManager.MemoryInfo` (`totalMem`, `availMem`, `lowMemory`); refreshed only while no model is active | engine/model fit, suggested context, strain detection |
 | `totalStorageMb` / `freeStorageMb` | `StatFs` on the app's data directory | storage pre-flight (model + private copy + reserve) |
 | `gpuApi`, `webGpu` | `FEATURE_VULKAN_HARDWARE_LEVEL` and `glEsVersion` (display only); explicit flag on web | engine preference (web picks WebGPU when exposed) |
+| `thermalStatus` | `PowerManager.currentThermalStatus` (API 29+), mapped to `nominal`/`light`/`moderate`/`severe`/`critical`/`emergency`/`shutdown`/`unknown` | POWER line; non-blocking warnings for severe or worse |
+| `batteryPercent`, `charging` | `BatteryManager` capacity percentage and charging flag (`-1` if unavailable) | POWER line; non-blocking low-battery warning |
 | `deviceLabel`, `osLabel` | `Build.MANUFACTURER`/`MODEL`, `Build.VERSION.RELEASE` | **display only** |
 | `packagedEngines` | `liboffllm.so` present and primary ABI starts with `arm64` → `android-arm64-v8.2`; otherwise empty | whether an engine build can actually run |
 
@@ -90,10 +92,31 @@ With no engine, no fitting model, or no model imported: chats, notes, note searc
 
 | Pref key | Content |
 | --- | --- |
-| `offllm.notes.v1` | JSON array of `{id, text, updatedAt}` |
-| `offllm.verifications.v1` | JSON object of weight id → verification result |
+| `drafts` | JSON object of chat id → draft text (debounced 500 ms while typing; cleared on send/delete/clear; saved on `onCleared`) |
+| `screenPrivacy` | Boolean for the secure-window flag |
+| `offllm.notes.v1` | JSON array of `{id, text, updatedAt}` (implementation key: `notes`) |
+| `offllm.verifications.v1` | JSON object of weight id → verification result (implementation key: `verifications`) |
 | sample links / chats / prefs | unchanged from 0.2.0 |
 
 ## 8. Platform boundary
 
 `Setup.kt` has no Android imports and its tests (`SetupTest.kt`) exercise arm64 v8.2, baseline-needed, unreadable-feature, x86_64, web (WebGPU / CPU / missing), and iOS (Metal / missing) profiles. This Android APK still ships only the ARM64 engine; iOS and web entries document the same interface rather than claiming support.
+
+## 9. Power awareness
+
+`Advisor.powerSummary` formats `thermal <status> · battery <n>%` (with `· charging` when plugged in, or `unknown` when readings are absent). `Advisor.powerWarnings` appends non-blocking lines to `plan.warnings` when thermal status is `severe`, `critical`, `emergency`, or `shutdown`, or when battery is 1–14% and not charging. Power state never blocks a model on its own; it is context for a slow or hot run. The **POWER** line on *This device* uses the warning color when any power warning is present.
+
+## 10. Durability, sharing, and safer transfer
+
+- **Drafts:** `ChatStore.updateDraft` writes to memory immediately and debounces persistence (500 ms). `draftFor(activeId)` feeds the composer; `send`, `clearChat`, and `deleteChat` clear the corresponding draft.
+- **Rename / undo:** `renameChat` trims and collapses whitespace (max 80 chars). `deleteChat` returns the removed chat; the sidebar offers **UNDO** for 7 s and restores it with `restoreChat`, verification records intact.
+- **Backup:** **Export all** builds one Markdown document (all chats with messages plus notes) via `ChatExport.allMarkdown` and suggests `ChatExport.backupFileName(now)` → `daemon-local-backup-YYYYMMDD-HHmm.md`.
+- **Share target:** `MainActivity` handles `ACTION_SEND` + `text/plain` (including `onNewIntent`, `launchMode=singleTop`). `ChatStore.receiveShared` creates a chat and places the shared text in its draft without auto-sending; it is ignored while generating or busy.
+- **Safer import:** `copyModel` streams in chunks with progress, rejects names already present with the same size (duplicates), rejects split GGUF files (`-00001-of-00002` / `_00001-of-00002`), and checks free storage before copying.
+- **RAM guard:** `launchGeneration` samples `AndroidProbe.ram` every 1.5 s; if `lowMemory` is set or available RAM is 1–191 MB, generation is cancelled with a message that the phone ran low on memory.
+
+## 11. Settings, diagnostics, privacy, wipe
+
+- **Screen privacy:** `ChatStore.changeScreenPrivacy` persists `screenPrivacy`; `MainActivity` applies `WindowManager.LayoutParams.FLAG_SECURE` while enabled.
+- **Diagnostics:** `Diagnostics.report` produces plain text containing version, timestamp, device summary, engine, plan and warnings, model list with verification results, counts (chats, notes, models), screen-privacy state, and an explicit "no internet permission" statement. It contains no chat text, prompts, or notes; Settings copies it to the clipboard.
+- **Wipe all local data:** `ChatStore.wipeAll` closes the engine, clears generation state, removes the private models directory, clears all SharedPreferences (chats, notes, drafts, verifications, models, theme, persona, onboarding, privacy), and resets state. Original GGUF files in Downloads are not touched. It is behind a confirmation dialog.

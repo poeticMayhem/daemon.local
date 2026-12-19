@@ -1,6 +1,8 @@
 package app.offllm
 
 import android.animation.ValueAnimator
+import android.content.Context
+import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -60,6 +62,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -98,12 +101,14 @@ internal fun ChatScreen(vm: ChatStore) {
     var notesSheet by rememberSaveable { mutableStateOf(false) }
     var sidebar by rememberSaveable { mutableStateOf(false) }
     var about by rememberSaveable { mutableStateOf(false) }
+    var settings by rememberSaveable { mutableStateOf(false) }
     var clear by rememberSaveable { mutableStateOf(false) }
-    var draft by rememberSaveable { mutableStateOf("") }
+    val draft = vm.draftFor(vm.activeId)
     val live by vm.live.collectAsState()
     val focus = LocalFocusManager.current
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
+    val view = LocalView.current
     val picker = rememberLauncherForActivityResult(OpenDocument()) { uri -> if (uri != null) vm.imported(uri) }
     val openFile = { picker.launch(arrayOf("*/*")) }
     var exportText by remember { mutableStateOf("") }
@@ -128,15 +133,20 @@ internal fun ChatScreen(vm: ChatStore) {
     val messages = vm.messages
     val plan = vm.plan
     val visibleCount = messages.size + if (vm.isGenerating) 1 else 0
-    val overlays = sheet || personasSheet || notesSheet || sidebar || about
+    val overlays = sheet || personasSheet || notesSheet || sidebar || about || settings
     val dimTarget = when {
         overlays -> 0.40f
         visibleCount == 0 -> 1f
         else -> 0.26f
     }
     val sceneDim by animateFloatAsState(dimTarget, tween(if (motion) 480 else 0, easing = FastOutSlowInEasing), label = "scene dim")
-    val submit = { if (vm.send(draft)) { draft = ""; focus.clearFocus() } }
+    val submit = { if (vm.send(draft)) { focus.clearFocus() } }
     val motionMs = { ms: Int -> if (motion) ms else 0 }
+
+    DisposableEffect(vm.isGenerating) {
+        view.keepScreenOn = vm.isGenerating
+        onDispose { view.keepScreenOn = false }
+    }
 
     BackHandler(enabled = sidebar) { sidebar = false }
 
@@ -224,7 +234,7 @@ internal fun ChatScreen(vm: ChatStore) {
                     item {
                         FirstRun(
                             ready = active != null, free = busy == null, plan = plan, palette = palette,
-                            onSetup = { focus.clearFocus(); sheet = true }, onPick = { draft = it },
+                            onSetup = { focus.clearFocus(); sheet = true }, onPick = { vm.updateDraft(it) },
                         )
                     }
                 }
@@ -239,6 +249,7 @@ internal fun ChatScreen(vm: ChatStore) {
                         Message(
                             entry = item, streaming = false, palette = palette,
                             onCopy = { text -> clipboard.setText(AnnotatedString(text)) },
+                            onShare = { text -> shareText(context, text) },
                             onRegenerate = if (last && item.role == "assistant" && !vm.isGenerating && busy == null) ({ vm.regenerate() }) else null,
                         )
                     }
@@ -271,7 +282,7 @@ internal fun ChatScreen(vm: ChatStore) {
             }
             val actionLabel = if (vm.isGenerating) "Stop generation" else if (active == null) "Choose model" else "Send prompt"
             Composer(
-                draft = draft, onDraft = { draft = it.take(24000) },
+                draft = draft, onDraft = { vm.updateDraft(it) },
                 textEnabled = !vm.isGenerating && active != null && busy == null,
                 placeholder = if (active == null) "Import a model to start" else "Ask ${vm.persona.name}…",
                 generating = vm.isGenerating, actionEnabled = actionEnabled, actionLabel = actionLabel,
@@ -314,6 +325,14 @@ internal fun ChatScreen(vm: ChatStore) {
                         startExport(ChatExport.chatMarkdown(chat, vm.persona, now), ChatExport.fileName(chat.title, now))
                     }
                 },
+                onExportAll = {
+                    sidebar = false
+                    val now = System.currentTimeMillis()
+                    if (vm.chats.any { it.messages.isNotEmpty() } || vm.notes.isNotEmpty()) {
+                        startExport(ChatExport.allMarkdown(vm.chats, vm.notes, vm.persona, now), ChatExport.backupFileName(now))
+                    }
+                },
+                onSettings = { sidebar = false; settings = true },
                 onReplay = { sidebar = false; vm.replayOnboarding() },
                 onAbout = { sidebar = false; about = true },
             )
@@ -324,6 +343,7 @@ internal fun ChatScreen(vm: ChatStore) {
     if (personasSheet) PersonasSheet(vm, onClose = { personasSheet = false }, palette = palette)
     if (notesSheet) NotesSheet(vm, onClose = { notesSheet = false }, palette = palette) { text, name -> startExport(text, name) }
     if (about) AboutDialog(onClose = { about = false }, palette = palette)
+    if (settings) SettingsSheet(vm, onClose = { settings = false }, palette = palette)
     if (clear) {
         ClearChatDialog(
             palette = palette,
@@ -599,8 +619,9 @@ private fun ReasoningHeader(
 }
 
 @Composable
-internal fun Message(entry: Entry, streaming: Boolean, palette: Palette, onCopy: (String) -> Unit, onRegenerate: (() -> Unit)? = null) {
+internal fun Message(entry: Entry, streaming: Boolean, palette: Palette, onCopy: (String) -> Unit, onShare: ((String) -> Unit)? = null, onRegenerate: (() -> Unit)? = null) {
     val user = entry.role == "user"
+    val share = onShare
     val display = if (user) ChatRules.DisplayText(entry.text, null) else ChatRules.display(entry.text)
     val reason = display.reasoning
     val thinking = streaming && display.reasoningOpen
@@ -672,6 +693,9 @@ internal fun Message(entry: Entry, streaming: Boolean, palette: Palette, onCopy:
                 ActionChip(if (copied) "Copied" else "Copy", palette) {
                     onCopy(display.answer.ifBlank { entry.text }); copied = true
                 }
+                if (share != null) {
+                    ActionChip("Share", palette) { share(display.answer.ifBlank { entry.text }) }
+                }
                 if (onRegenerate != null) ActionChip("Regenerate", palette, onRegenerate)
             }
         }
@@ -684,6 +708,15 @@ private fun ActionChip(label: String, palette: Palette, onClick: () -> Unit) {
         label, color = palette.muted, fontFamily = Mono, fontSize = 10.sp, letterSpacing = .3.sp,
         modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 8.dp, vertical = 6.dp),
     )
+}
+
+private fun shareText(context: Context, text: String) {
+    val body = text.trim()
+    if (body.isEmpty()) return
+    runCatching {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, body)
+        context.startActivity(Intent.createChooser(send, "Share reply"))
+    }
 }
 
 internal fun inlineMarkdown(raw: String, palette: Palette): AnnotatedString {

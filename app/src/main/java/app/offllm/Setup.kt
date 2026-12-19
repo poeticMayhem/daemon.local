@@ -35,6 +35,9 @@ data class DeviceProfile(
     val freeStorageMb: Int = 0,
     val gpuApi: String? = null,
     val webGpu: Boolean? = null,
+    val thermalStatus: String = "unknown",
+    val batteryPercent: Int = -1,
+    val charging: Boolean = false,
     val deviceLabel: String = "",
     val osLabel: String = "",
     val packagedEngines: List<String> = emptyList(),
@@ -224,6 +227,17 @@ object ModelCatalog {
         return all.filter { abs(weight.bytes - it.approxBytes) <= it.approxBytes * 0.2 }
             .minByOrNull { abs(weight.bytes - it.approxBytes) }
     }
+
+    private val QUANT = Regex(
+        "(?i)(?<![A-Z0-9])((?:I?Q[2-9](?:_[A-Z0-9]{1,5})*)|BF16|F16|F32)(?![A-Z0-9])",
+    )
+
+    fun quantOf(name: String): String? =
+        QUANT.find(name)?.value?.uppercase(Locale.US)
+
+    private val SPLIT = Regex("(?i)(?:-|_)\\d{5}-of-\\d{5}\\.gguf$")
+
+    fun isSplitGguf(name: String): Boolean = SPLIT.containsMatchIn(name)
 }
 
 sealed class Fit {
@@ -415,6 +429,22 @@ object Advisor {
         return "$ram · $storage"
     }
 
+    fun powerSummary(profile: DeviceProfile): String {
+        val thermal = profile.thermalStatus.ifBlank { "unknown" }
+        val battery = if (profile.batteryPercent in 0..100) "${profile.batteryPercent}%" else "unknown"
+        return "thermal $thermal · battery $battery" + if (profile.charging) " · charging" else ""
+    }
+
+    fun powerWarnings(profile: DeviceProfile): List<String> = buildList {
+        val thermal = profile.thermalStatus.lowercase(Locale.US)
+        if (thermal in setOf("severe", "critical", "emergency", "shutdown")) {
+            add("The phone is thermally throttled ($thermal). Generation may be slow; let it cool or use a smaller model and context.")
+        }
+        if (profile.batteryPercent in 1..14 && !profile.charging) {
+            add("Battery is low (${profile.batteryPercent}%). Long generations may be interrupted by the system; consider charging.")
+        }
+    }
+
     fun recommend(
         profile: DeviceProfile,
         weights: List<Weight> = emptyList(),
@@ -469,6 +499,7 @@ object Advisor {
             if (selection.usable && chosen == null) {
                 add("No catalog model fits this phone right now. Free up memory or storage, or import a smaller GGUF — chats, notes, search, and export still work.")
             }
+            addAll(powerWarnings(profile))
         }
 
         val summary = when {
@@ -509,6 +540,9 @@ object ChatExport {
 
     fun notesFileName(now: Long = System.currentTimeMillis()): String =
         "daemon-local-notes-${stamp(now)}.md"
+
+    fun backupFileName(now: Long = System.currentTimeMillis()): String =
+        "daemon-local-backup-${stamp(now)}.md"
 
     fun banner(now: Long = System.currentTimeMillis()): String =
         "_Exported from Dæmon.Local on ${readable(now)} · on-device copy_"
@@ -581,6 +615,55 @@ object ChatExport {
         notes.sortedByDescending { it.updatedAt }.forEach { note ->
             sb.append("\n- ").append(note.text.trim().replace("\n", "\n  ")).append("\n")
         }
+        return sb.toString().trimEnd() + "\n"
+    }
+}
+
+object Diagnostics {
+    fun report(
+        version: String,
+        profile: DeviceProfile,
+        plan: SetupPlan,
+        chats: Int,
+        notes: Int,
+        models: List<Weight>,
+        verifications: Map<String, VerificationResult>,
+        screenPrivacy: Boolean,
+        now: Long = System.currentTimeMillis(),
+    ): String {
+        val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(now))
+        val sb = StringBuilder()
+        sb.append("Dæmon.Local ").append(version).append(" diagnostics\n")
+        sb.append("generated ").append(stamp).append("\n\n")
+        sb.append("device: ").append(profile.deviceLabel.ifBlank { "unknown" })
+            .append(" · ").append(profile.osLabel.ifBlank { profile.platform }).append("\n")
+        sb.append("abi: ").append(profile.abiSummary).append(" · cores: ").append(profile.cores).append("\n")
+        sb.append("cpu: ").append(profile.cpuFeatures.sorted().joinToString(" ").ifBlank { "unknown" }).append("\n")
+        sb.append("memory: ").append(Advisor.memorySummary(profile)).append("\n")
+        sb.append("gpu: ").append(profile.gpuApi ?: "unknown").append("\n")
+        sb.append("power: ").append(Advisor.powerSummary(profile)).append("\n")
+        val engine = plan.engine
+        sb.append("engine: ").append(engine.engine?.id ?: "none")
+            .append(" · ").append(if (engine.usable) "usable" else "not usable")
+            .append(" · ").append(if (engine.installed) "packaged" else "not packaged").append("\n")
+        sb.append("reason: ").append(engine.reason).append("\n")
+        sb.append("plan: ").append(plan.summary).append("\n")
+        val totalBytes = models.sumOf { it.bytes }
+        sb.append("models: ").append(models.size).append(" · ")
+            .append(formatMb((totalBytes / 1_000_000L).toInt())).append(" in private storage\n")
+        models.sortedBy { it.name }.forEach { weight ->
+            val v = verifications[weight.id]
+            val status = when {
+                v == null -> "untested"
+                v.verdict == Verdict.PASS -> "verified ${formatTps(v.decodeTps)} tok/s at ${v.context} tokens"
+                else -> v.verdict.name.lowercase(Locale.US)
+            }
+            sb.append("  - ").append(weight.name).append(" (")
+                .append(formatMb((weight.bytes / 1_000_000L).toInt())).append(") · ").append(status).append("\n")
+        }
+        sb.append("chats: ").append(chats).append(" · notes: ").append(notes)
+            .append(" · screen privacy: ").append(if (screenPrivacy) "on" else "off").append("\n")
+        sb.append("engine license: llama.cpp (MIT) · app has no internet permission\n")
         return sb.toString().trimEnd() + "\n"
     }
 }

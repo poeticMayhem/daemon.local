@@ -4,7 +4,9 @@ import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.BatteryManager
 import android.os.Build
+import android.os.PowerManager
 import android.os.StatFs
 import java.io.File
 import java.util.Locale
@@ -35,6 +37,7 @@ object AndroidProbe {
         val packaged = if (nativeLib && primary.startsWith("arm64")) listOf(PACKAGED_ENGINE) else emptyList()
         val cpu = cpuLabel()
         val features = featuresFrom(cpu) + procCpuFeatures()
+        val power = power(app)
         return DeviceProfile(
             platform = "android",
             abis = abis,
@@ -47,10 +50,37 @@ object AndroidProbe {
             totalStorageMb = disk.first,
             freeStorageMb = disk.second,
             gpuApi = gpuApi(app),
+            thermalStatus = power.first,
+            batteryPercent = power.second,
+            charging = power.third,
             deviceLabel = deviceLabel(),
             osLabel = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
             packagedEngines = packaged,
         )
+    }
+
+    private fun power(app: Application): Triple<String, Int, Boolean> {
+        val thermal = runCatching {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return@runCatching "unknown"
+            val pm = app.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return@runCatching "unknown"
+            when (pm.currentThermalStatus) {
+                PowerManager.THERMAL_STATUS_NONE -> "nominal"
+                PowerManager.THERMAL_STATUS_LIGHT -> "light"
+                PowerManager.THERMAL_STATUS_MODERATE -> "moderate"
+                PowerManager.THERMAL_STATUS_SEVERE -> "severe"
+                PowerManager.THERMAL_STATUS_CRITICAL -> "critical"
+                PowerManager.THERMAL_STATUS_EMERGENCY -> "emergency"
+                PowerManager.THERMAL_STATUS_SHUTDOWN -> "shutdown"
+                else -> "unknown"
+            }
+        }.getOrDefault("unknown")
+        val battery = runCatching {
+            val bm = app.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+            val pct = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+            val charging = bm?.isCharging ?: false
+            pct to charging
+        }.getOrDefault(-1 to false)
+        return Triple(thermal, battery.first, battery.second)
     }
 
     private fun cpuLabel(): String = try {

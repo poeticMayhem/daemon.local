@@ -23,6 +23,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -60,6 +62,8 @@ internal fun SidebarPanel(
     onPersonas: () -> Unit,
     onNotes: () -> Unit,
     onExport: () -> Unit,
+    onExportAll: () -> Unit,
+    onSettings: () -> Unit,
     onReplay: () -> Unit,
     onAbout: () -> Unit,
 ) {
@@ -68,6 +72,12 @@ internal fun SidebarPanel(
     var pinnedOnly by rememberSaveable { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<Chat?>(null) }
+    var renaming by remember { mutableStateOf<Chat?>(null) }
+    var renameText by remember { mutableStateOf("") }
+    var undone by remember { mutableStateOf<Chat?>(null) }
+    LaunchedEffect(undone) {
+        if (undone != null) { delay(7000); undone = null }
+    }
     val locked = vm.isGenerating || vm.busy != null
     val pinnedCount = vm.chats.count { it.pinned }
     val filtered = query.trim()
@@ -164,6 +174,7 @@ internal fun SidebarPanel(
                         palette = palette,
                         onOpen = { if (chat.id != vm.activeId) vm.switchChat(chat.id); onClose() },
                         onPin = { vm.togglePin(chat.id) },
+                        onRename = { renaming = chat; renameText = chat.title },
                         onDelete = { pendingDelete = chat },
                     )
                 }
@@ -180,6 +191,25 @@ internal fun SidebarPanel(
                 }
             }
 
+            val lastDeleted = undone
+            if (lastDeleted != null) {
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(RoundedCornerShape(12.dp)).background(palette.raised)
+                        .border(1.dp, palette.border.copy(alpha = .5f), RoundedCornerShape(12.dp))
+                        .padding(start = 11.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Chat deleted", color = palette.muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                    Text(
+                        "UNDO", color = palette.accent, fontFamily = Mono, fontSize = 9.sp, letterSpacing = .8.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) {
+                            vm.restoreChat(lastDeleted); undone = null
+                        }.padding(horizontal = 9.dp, vertical = 5.dp).semantics { contentDescription = "Undo delete chat" },
+                    )
+                }
+            }
+
             HorizontalDivider(color = palette.border.copy(alpha = .5f))
             Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -192,6 +222,13 @@ internal fun SidebarPanel(
                         "Export chat", "Markdown .md", palette, Modifier.weight(1f),
                         enabled = vm.messages.isNotEmpty(), onClick = onExport,
                     )
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SidebarTile(
+                        "Export all", "backup .md", palette, Modifier.weight(1f),
+                        enabled = vm.chats.any { it.messages.isNotEmpty() } || vm.notes.isNotEmpty(), onClick = onExportAll,
+                    )
+                    SidebarTile("Settings", "privacy & data", palette, Modifier.weight(1f), onClick = onSettings)
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     SidebarTile("Theme", if (palette.light) "Bitmap Light" else "Ocean Dark", palette, Modifier.weight(1f)) { vm.toggleTheme() }
@@ -218,12 +255,48 @@ internal fun SidebarPanel(
             text = { Text("“${doomed.title}” and its messages are removed from this phone. Imported models stay.") },
             confirmButton = {
                 TextButton(
-                    onClick = { vm.deleteChat(doomed.id); pendingDelete = null },
+                    onClick = {
+                        val removed = vm.deleteChat(doomed.id)
+                        pendingDelete = null
+                        if (removed != null) undone = removed
+                    },
                     colors = ButtonDefaults.textButtonColors(contentColor = palette.warn),
                 ) { Text("Delete") }
             },
             dismissButton = {
                 TextButton(onClick = { pendingDelete = null }, colors = ButtonDefaults.textButtonColors(contentColor = palette.muted)) { Text("Keep it") }
+            },
+        )
+    }
+    val renameTarget = renaming
+    if (renameTarget != null) {
+        AlertDialog(
+            onDismissRequest = { renaming = null },
+            containerColor = palette.surface, titleContentColor = palette.text, textContentColor = palette.muted,
+            title = { Text("Rename chat") },
+            text = {
+                OutlinedTextField(
+                    value = renameText, onValueChange = { renameText = it.take(80) }, singleLine = true,
+                    placeholder = { Text("Chat title", color = palette.muted, fontSize = 13.sp) },
+                    modifier = Modifier.fillMaxWidth(),
+                    textStyle = TextStyle(color = palette.text, fontSize = 13.5.sp, lineHeight = 19.sp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = palette.accent.copy(alpha = .7f), unfocusedBorderColor = palette.border.copy(alpha = .65f),
+                        cursorColor = palette.accent, focusedContainerColor = palette.bg.copy(alpha = .5f),
+                        unfocusedContainerColor = palette.bg.copy(alpha = .5f),
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { vm.renameChat(renameTarget.id, renameText); renaming = null },
+                    enabled = renameText.isNotBlank(),
+                    colors = ButtonDefaults.textButtonColors(contentColor = palette.accent),
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { renaming = null }, colors = ButtonDefaults.textButtonColors(contentColor = palette.muted)) { Text("Cancel") }
             },
         )
     }
@@ -267,6 +340,7 @@ private fun ChatRow(
     palette: Palette,
     onOpen: () -> Unit,
     onPin: () -> Unit,
+    onRename: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val shape = RoundedCornerShape(15.dp)
@@ -303,6 +377,13 @@ private fun ChatRow(
                 if (streaming) Text("  ·  STREAMING", color = palette.accent, fontFamily = Mono, fontSize = 8.5.sp, letterSpacing = .6.sp)
             }
         }
+        Text(
+            "✎", color = palette.muted, fontSize = 13.sp,
+            modifier = Modifier.alpha(if (locked) .35f else 1f).clip(CircleShape)
+                .clickable(enabled = !locked, role = Role.Button, onClick = onRename)
+                .semantics { contentDescription = "Rename chat" }
+                .padding(horizontal = 6.dp, vertical = 7.dp),
+        )
         Text(
             if (chat.pinned) "◆" else "◇", color = if (chat.pinned) palette.accent else palette.muted, fontSize = 12.sp,
             modifier = Modifier.alpha(if (locked) .35f else 1f).clip(CircleShape)
@@ -416,6 +497,7 @@ private fun DeviceCard(device: DeviceProfile, plan: SetupPlan, palette: Palette)
         Spacer(Modifier.height(8.dp))
         InfoLine("CPU", Advisor.cpuSummary(device), palette)
         InfoLine("MEM", Advisor.memorySummary(device), palette, if (device.lowMemory) palette.warn else null)
+        InfoLine("POWER", Advisor.powerSummary(device), palette, if (Advisor.powerWarnings(device).isNotEmpty()) palette.warn else null)
         InfoLine("GPU", (device.gpuApi ?: "not reported") + " · not used by this CPU engine", palette)
         InfoLine(
             "ENGINE",
@@ -719,6 +801,13 @@ internal fun ModelsSheet(vm: ChatStore, onClose: () -> Unit, onPick: () -> Unit,
             }
 
             SectionLabel("ON THIS PHONE", palette)
+            if (vm.models.isNotEmpty()) {
+                Text(
+                    "${vm.models.size} MODEL${if (vm.models.size == 1) "" else "S"} · ${humanSize(vm.models.sumOf { it.bytes })} IN PRIVATE STORAGE",
+                    color = palette.muted, fontFamily = Mono, fontSize = 8.sp, letterSpacing = .8.sp,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            }
             if (vm.models.isEmpty()) {
                 Text(
                     "No models imported yet. Import a GGUF you already downloaded, or use a catalog link below in your browser first.",
@@ -866,7 +955,7 @@ private fun LibraryRow(
                 )
                 Text(
                     (if (ready) "READY · " else "") + humanSize(w.bytes) +
-                        (c?.let { " · ${it.quant} · ${it.name} profile" } ?: " · custom GGUF"),
+                        (c?.let { " · ${it.quant} · ${it.paramsLabel} params" } ?: " · custom GGUF"),
                     color = if (ready) palette.accent else palette.muted, fontFamily = Mono, fontSize = 8.5.sp,
                     letterSpacing = .3.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp),
                 )
@@ -1235,5 +1324,115 @@ private fun AboutLine(title: String, body: String, palette: Palette) {
             Text(title, color = palette.text, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
             Text(body, color = palette.muted, fontSize = 11.5.sp, lineHeight = 16.sp)
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SettingsSheet(vm: ChatStore, onClose: () -> Unit, palette: Palette) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    var confirmWipe by remember { mutableStateOf(false) }
+    ModalBottomSheet(
+        onDismissRequest = onClose,
+        containerColor = palette.surface,
+        contentColor = palette.text,
+        scrimColor = palette.scrim,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        dragHandle = { BottomSheetDefaults.DragHandle(color = palette.border) },
+    ) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()
+                .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+        ) {
+            KickerFlag("ON-DEVICE CONTROLS", palette, accent = true)
+            Spacer(Modifier.height(10.dp))
+            Text("Settings", color = palette.text, fontSize = 29.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-1).sp)
+            Text(
+                "Everything here stays on this phone. Nothing is uploaded and the app has no internet permission.",
+                color = palette.muted, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 4.dp),
+            )
+
+            SectionLabel("PRIVACY", palette)
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(palette.bg.copy(alpha = .55f))
+                    .border(1.dp, palette.border.copy(alpha = .55f), RoundedCornerShape(16.dp)).padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Screen privacy", color = palette.text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Blocks screenshots and screen recording of Dæmon.Local with Android's secure-window flag. It does not change what the app stores.",
+                        color = palette.muted, fontSize = 11.sp, lineHeight = 16.sp,
+                        modifier = Modifier.padding(top = 3.dp, end = 8.dp),
+                    )
+                }
+                Switch(
+                    checked = vm.screenPrivacy, onCheckedChange = { vm.changeScreenPrivacy(it) },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = palette.onAccent, checkedTrackColor = palette.accent,
+                        uncheckedThumbColor = palette.muted, uncheckedTrackColor = palette.raised,
+                        uncheckedBorderColor = palette.border,
+                    ),
+                )
+            }
+
+            SectionLabel("DIAGNOSTICS", palette)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Copy diagnostics", color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Device readings, engine choice, model test results, and counts. No chats, prompts, or note text.",
+                        color = palette.muted, fontSize = 11.sp, lineHeight = 16.sp,
+                        modifier = Modifier.padding(top = 2.dp, end = 8.dp),
+                    )
+                }
+                SheetPill("Copy", palette, accent = true) {
+                    val report = Diagnostics.report(
+                        APP_VERSION, vm.device, vm.plan, vm.chats.size, vm.notes.size,
+                        vm.models, vm.verifications, vm.screenPrivacy,
+                    )
+                    clipboard.setText(AnnotatedString(report))
+                    Toast.makeText(context, "Diagnostics copied", Toast.LENGTH_SHORT).show()
+                }
+            }
+
+            SectionLabel("LOCAL DATA", palette)
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(palette.warn.copy(alpha = .07f))
+                    .border(1.dp, palette.warn.copy(alpha = .4f), RoundedCornerShape(16.dp)).padding(14.dp),
+            ) {
+                Text("Wipe all local data", color = palette.text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Removes chats, notes, drafts, imported models and their private copies, test results, and settings. This cannot be undone.",
+                    color = palette.muted, fontSize = 11.5.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 3.dp),
+                )
+                Spacer(Modifier.height(9.dp))
+                SheetPill("Wipe everything", palette, enabled = vm.busy == null && !vm.isGenerating) { confirmWipe = true }
+            }
+
+            Text(
+                "Dæmon.Local v$APP_VERSION · no account · no cloud · llama.cpp (MIT) is packaged as native code. Source and licenses: see the repository.",
+                color = palette.muted, fontFamily = Mono, fontSize = 8.5.sp, lineHeight = 13.sp,
+                modifier = Modifier.padding(top = 16.dp),
+            )
+        }
+    }
+    if (confirmWipe) {
+        AlertDialog(
+            onDismissRequest = { confirmWipe = false },
+            containerColor = palette.surface, titleContentColor = palette.text, textContentColor = palette.muted,
+            title = { Text("Wipe everything?") },
+            text = { Text("This removes every chat, note, draft, imported model, test result, and setting from this phone. Original files in your Downloads are not touched. This cannot be undone.") },
+            confirmButton = {
+                TextButton(
+                    onClick = { confirmWipe = false; vm.wipeAll(); onClose() },
+                    colors = ButtonDefaults.textButtonColors(contentColor = palette.warn),
+                ) { Text("Wipe") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmWipe = false }, colors = ButtonDefaults.textButtonColors(contentColor = palette.muted)) { Text("Keep my data") }
+            },
+        )
     }
 }

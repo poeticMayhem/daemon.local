@@ -1,5 +1,14 @@
 # Build and smoke verification
 
+## 0.4.0 (durability + awareness)
+
+- **Build:** Gradle 8.9 / AGP 8.7.3 / Kotlin 2.0.21 / JDK 17 built `app/build/outputs/apk/debug/app-debug.apk` (versionName `0.4.0`, versionCode 5, 16,459,853 bytes, SHA-256 `022113c822397e4bc6960aa7bb317424d23bef7e9b22aae573f11fb0a39ad9f0`). `apksigner verify` reports a valid APK Signature Scheme v2 signature (debug key, not a distribution key), and `zipalign -c -P 16 4` reports OK (rc=0).
+- **Unit tests:** 36 JVM tests pass — `ChatRulesTest` (9), `MarkdownTest` (6), `PersonaTest` (3), `SetupTest` (18, adding quantization/split-GGUF detection, thermal/battery warnings and `powerSummary`, diagnostics report content/empty-device fallback, and timestamped backup filename). The production `requireNativeEngine` check now attaches to `merge*NativeLibs` tasks, so `:app:testDebugUnitTest` succeeds without building the native engine (CI workflow added).
+- **Manifest:** `aapt2 dump badging` shows package `app.offllm` 0.4.0 (versionCode 5), targetSdk 35, no `android.permission.INTERNET`, no storage permission; only AndroidX's internal `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`. `MainActivity` has `launchMode=singleTop` and an exported `ACTION_SEND` / `text/plain` intent-filter. Native code listed for `arm64-v8a` (engine + AndroidX path library) and `x86_64` (AndroidX path library only).
+- **Native engine:** unchanged from 0.3.0 — `liboffllm.so` (arm64-v8a, 5,936,160 bytes) with `cpuInfo` export, 16 KB `PT_LOAD` alignment, `libc++_shared.so` packaged beside it. The engine code and JNI bridge were not modified in this release.
+- **Not yet verified on the iQOO Neo 6:** on-device install, thermal/battery reading on the POWER line, FLAG_SECURE screenshot blocking, share-target intake, drafts across process death, RAM guard during generation, rename/undo, export-all picker, copy diagnostics, and wipe-all. The APK was built inside the phone's app sandbox, which cannot observe the screen or grant itself package-install permission. The APK is copied to `/sdcard/Download/daemon-local-0.4.0.apk`; confirm the system installer prompt and follow `docs/DEVICE_TEST.md`.
+- **Push:** commits are local; push to `origin` needs GitHub credentials that are not present in this environment.
+
 ## 0.3.0 (adaptive setup, notes, export)
 
 - **Build:** Gradle 8.9 / AGP 8.7.3 / Kotlin 2.0.21 / JDK 17 built `app/build/outputs/apk/debug/app-debug.apk` (versionName `0.3.0`, versionCode 4, 16,815,203 bytes, SHA-256 `4b33df54a43b15a67362a1b577ae0d82168748f5c7119ca3a1080f8c6a8d1d66`). `apksigner verify` reports a valid APK Signature Scheme v2 signature (debug key, not a distribution key).

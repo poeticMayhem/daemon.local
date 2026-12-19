@@ -12,8 +12,8 @@ android {
         applicationId = "app.offllm"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.3.0"
+        versionCode = 5
+        versionName = "0.4.0"
         testInstrumentationRunner = "app.offllm.OffllmProbe"
         ndk { abiFilters.addAll(listOf("arm64-v8a", "x86_64")) }
     }
@@ -29,7 +29,9 @@ val requireNativeEngine = tasks.register("requireNativeEngine") {
         require(!libraries.isEmpty) { "Dæmon.Local requires the native engine. Run scripts/build-android.sh from the repo root." }
     }
 }
-tasks.named("preBuild").configure { dependsOn(requireNativeEngine) }
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("NativeLibs") }.configureEach {
+    dependsOn(requireNativeEngine)
+}
 dependencies {
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7")

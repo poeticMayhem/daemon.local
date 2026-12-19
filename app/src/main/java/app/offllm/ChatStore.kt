@@ -18,10 +18,12 @@ import java.util.UUID
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -127,6 +129,9 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
     var device by mutableStateOf(AndroidProbe.probe(app)); private set
     var verifications by mutableStateOf(readVerifications()); private set
     var lastLoadMs by mutableStateOf<Long?>(null); private set
+    var drafts by mutableStateOf(readDrafts()); private set
+    var screenPrivacy by mutableStateOf(prefs.getBoolean("screenPrivacy", false)); private set
+    private var draftPersist: Job? = null
 
     val showOnboarding: Boolean get() = !onboarded || replayingOnboarding
     val effectiveContext: Int get() = if (trainedLimit > 0) minOf(trainedLimit, context) else context
@@ -202,6 +207,38 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
         val a = JSONArray()
         notes.forEach { a.put(JSONObject().put("id", it.id).put("text", it.text).put("updatedAt", it.updatedAt)) }
         prefs.edit().putString("notes", a.toString()).apply()
+    }
+
+    private fun readDrafts(): Map<String, String> = runCatching {
+        val root = JSONObject(prefs.getString("drafts", "{}"))
+        val out = mutableMapOf<String, String>()
+        val keys = root.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            val text = root.optString(key, "")
+            if (text.isNotBlank()) out[key] = text
+        }
+        out
+    }.getOrDefault(emptyMap())
+
+    private fun persistDrafts() {
+        val root = JSONObject()
+        drafts.forEach { (id, text) -> if (text.isNotBlank()) root.put(id, text) }
+        prefs.edit().putString("drafts", root.toString()).apply()
+    }
+
+    fun draftFor(chatId: String): String = drafts[chatId].orEmpty()
+
+    fun updateDraft(text: String) {
+        val id = activeId
+        if (id.isBlank()) return
+        val body = text.take(24000)
+        drafts = if (body.isBlank()) drafts - id else drafts + (id to body)
+        draftPersist?.cancel()
+        draftPersist = viewModelScope.launch {
+            delay(500)
+            persistDrafts()
+        }
     }
 
     fun addNote(text: String): Boolean {
@@ -327,6 +364,7 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
     fun switchChat(id: String) {
         if (isGenerating || busy != null || id == activeId) return
         val target = chats.firstOrNull { it.id == id } ?: return
+        persistDrafts()
         activeId = target.id
         messages = target.messages
         prefs.edit().putString("activeChat", target.id).apply()
@@ -334,9 +372,14 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
         error = null
     }
 
-    fun deleteChat(id: String) {
-        if (isGenerating || busy != null) return
+    fun deleteChat(id: String): Chat? {
+        if (isGenerating || busy != null) return null
+        val removed = chats.firstOrNull { it.id == id } ?: return null
         chats = chats.filterNot { it.id == id }
+        if (drafts.containsKey(id)) {
+            drafts = drafts - id
+            persistDrafts()
+        }
         persistChats()
         if (id == activeId) {
             activeId = chats.firstOrNull()?.id ?: ""
@@ -344,11 +387,38 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
             prefs.edit().putString("activeChat", activeId).apply()
             resetRunStats()
         }
+        return removed
+    }
+
+    fun restoreChat(chat: Chat) {
+        if (chats.any { it.id == chat.id }) return
+        chats = chats + chat
+        persistChats()
     }
 
     fun togglePin(id: String) {
         chats = chats.map { if (it.id == id) it.copy(pinned = !it.pinned) else it }
         persistChats()
+    }
+
+    fun renameChat(id: String, title: String) {
+        val body = title.trim().replace(Regex("\\s+"), " ").take(80)
+        if (body.isBlank() || chats.none { it.id == id }) return
+        chats = chats.map { if (it.id == id) it.copy(title = body) else it }
+        persistChats()
+    }
+
+    fun changeScreenPrivacy(on: Boolean) {
+        screenPrivacy = on
+        prefs.edit().putBoolean("screenPrivacy", on).apply()
+    }
+
+    fun receiveShared(text: String?) {
+        val body = text?.trim().orEmpty()
+        if (body.isBlank()) return
+        if (isGenerating || busy != null) return
+        newChat()
+        updateDraft(body.take(24000))
     }
 
     private fun resetRunStats() {
@@ -362,6 +432,7 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
         messages = emptyList()
         persistChats()
         resetRunStats()
+        updateDraft("")
     }
 
     fun imported(uri: Uri) {
@@ -369,7 +440,8 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             busy = "Copying model to private storage…"; error = null
             try {
-                val weight = withContext(work) { copyModel(uri) }
+                val known = models
+                val weight = withContext(work) { copyModel(uri, known) }
                 models = models + weight; persistModels()
                 busy = "Loading " + weight.label + "…"
                 activate(weight)
@@ -379,12 +451,27 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun copyModel(uri: Uri): Weight {
+    private suspend fun reportCopy(predicted: Long, copied: Long) {
+        val label = if (predicted > 0) {
+            "Copying model… ${(copied * 100 / predicted).coerceIn(0, 100)}%"
+        } else {
+            "Copying model… ${formatMb((copied / 1_000_000L).toInt())}"
+        }
+        withContext(Dispatchers.Main) { busy = label }
+    }
+
+    private suspend fun copyModel(uri: Uri, known: List<Weight>): Weight {
         val resolver = getApplication<Application>().contentResolver
         var name = "Imported model.gguf"
         var predicted = -1L
         resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
             if (c.moveToFirst()) { if (!c.isNull(0)) name = c.getString(0).take(160); if (!c.isNull(1)) predicted = c.getLong(1) }
+        }
+        if (ModelCatalog.isSplitGguf(name)) {
+            throw IOException("Split GGUF files are not supported. Choose a single-file GGUF, not a -00001-of-00002 part.")
+        }
+        if (predicted > 0 && known.any { it.name == name && it.bytes == predicted }) {
+            throw IOException("This model is already in your library. Remove it first if you want to import it again.")
         }
         val tmp = File(modelsDir, UUID.randomUUID().toString() + ".part")
         val id = UUID.randomUUID().toString()
@@ -396,7 +483,22 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
                 val header = ByteArray(4); var at = 0
                 while (at < 4) { val n = src.read(header, at, 4 - at); if (n <= 0) break; at += n }
                 if (!ChatRules.supportedHeader(header)) throw IOException("Not a GGUF model. Choose a text Instruct GGUF file.")
-                tmp.outputStream().buffered(256 * 1024).use { out -> out.write(header); src.copyTo(out, 256 * 1024) }
+                tmp.outputStream().buffered(256 * 1024).use { out ->
+                    out.write(header)
+                    var copied = 4L
+                    var lastReport = 0L
+                    val buffer = ByteArray(256 * 1024)
+                    while (true) {
+                        val n = src.read(buffer)
+                        if (n <= 0) break
+                        out.write(buffer, 0, n)
+                        copied += n
+                        if (copied - lastReport >= 32L * 1024 * 1024) {
+                            lastReport = copied
+                            reportCopy(predicted, copied)
+                        }
+                    }
+                }
             }
             if (predicted > 0 && tmp.length() != predicted) throw IOException("The file copy was incomplete. Try importing it again.")
             if (!tmp.renameTo(target)) throw IOException("The model could not be moved into private storage.")
@@ -447,6 +549,31 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
                 }
                 refreshDevice()
             } catch (e: Exception) { error = e.message ?: "Could not remove model." }
+            finally { busy = null }
+        }
+    }
+
+    fun wipeAll() {
+        if (busy != null || isGenerating || closed) return
+        viewModelScope.launch {
+            busy = "Wiping local data…"
+            try {
+                val old = handle
+                handle = 0
+                current = null; trainedLimit = 0; contextSnapshot = null
+                withContext(work) {
+                    if (old != 0L) NativeEngine.close(old)
+                    modelsDir.listFiles()?.forEach { it.delete() }
+                }
+                draftPersist?.cancel()
+                prefs.edit().clear().apply()
+                models = emptyList(); chats = emptyList(); activeId = ""; messages = emptyList()
+                notes = emptyList(); verifications = emptyMap(); drafts = emptyMap()
+                onboarded = false; replayingOnboarding = false; screenPrivacy = false
+                context = 2048; persona = Personas.byId("daemon"); theme = AppTheme.OCEAN
+                lastLoadMs = null; resetRunStats(); error = null
+                device = AndroidProbe.probe(getApplication())
+            } catch (e: Exception) { error = e.message ?: "Could not wipe local data." }
             finally { busy = null }
         }
     }
@@ -573,6 +700,7 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
         val firstUser = base.none { it.role == "user" }
         val title = if (firstUser) ChatRules.titleFor(prompt) else null
         replaceActiveMessages((base + Entry("user", prompt)).takeLast(80), title)
+        updateDraft("")
         launchGeneration(series)
         return true
     }
@@ -595,9 +723,22 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
         val engine = handle
         val size = effectiveContext
         val temp = persona.temperature
+        val app = getApplication<Application>()
         NativeEngine.resetStop(engine)
         isGenerating = true; stopping = false; error = null; speed = null; firstMs = null; live.value = LiveFrame()
+        var memoryStop = false
         viewModelScope.launch {
+            val guard = launch {
+                while (isActive) {
+                    delay(1500)
+                    val ram = AndroidProbe.ram(app)
+                    if (ram.lowMemory || ram.availMb in 1 until 192) {
+                        memoryStop = true
+                        if (handle != 0L) NativeEngine.cancel(handle)
+                        break
+                    }
+                }
+            }
             try {
                 val result = withContext(work) {
                     val result = ByteArrayOutputStream()
@@ -632,15 +773,22 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
                 val stopped = stopping
                 val reply = result.frame.text.trim().trimEnd('\uFFFD')
                 if (reply.isNotEmpty()) replaceActiveMessages((messages + Entry("assistant", reply)).takeLast(80), null)
-                else if (!stopped && result.error == null) error = "The model returned no text. Try a different chat GGUF."
-                if (result.error != null && !stopped) error = result.error.message ?: "Generation failed."
+                else if (!stopped && !memoryStop && result.error == null) error = "The model returned no text. Try a different chat GGUF."
+                if (result.error != null && !stopped && !memoryStop) error = result.error.message ?: "Generation failed."
+                if (memoryStop) {
+                    error = "Stopped: the phone ran low on memory. The reply is saved up to that point; try 2K context or a smaller model."
+                }
                 firstMs = result.frame.firstMs.takeIf { it > 0 }; speed = result.rate; contextSnapshot = result.context
-            } finally { live.value = LiveFrame(); isGenerating = false; stopping = false }
+            } finally {
+                guard.cancel()
+                live.value = LiveFrame(); isGenerating = false; stopping = false
+            }
         }
     }
 
     override fun onCleared() {
         closed = true
+        persistDrafts()
         val old = handle
         if (old != 0L) {
             NativeEngine.cancel(old)

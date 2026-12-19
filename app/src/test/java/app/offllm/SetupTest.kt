@@ -312,6 +312,7 @@ class SetupTest {
         assertTrue(name, Regex("daemon-local-what-is-2-2-\\d{8}-\\d{4}\\.md").matches(name))
         assertEquals("chat", ChatExport.slug("???"))
         assertTrue(ChatExport.notesFileName(1_700_000_000_000L).matches(Regex("daemon-local-notes-\\d{8}-\\d{4}\\.md")))
+        assertTrue(ChatExport.backupFileName(1_700_000_000_000L).matches(Regex("daemon-local-backup-\\d{8}-\\d{4}\\.md")))
     }
 
     @Test fun summaryLinesDescribeTheReadingsNotThePhoneName() {
@@ -326,5 +327,72 @@ class SetupTest {
         assertTrue(mem.contains("4.1 GB free of 7.7 GB"))
         assertTrue(mem.contains("58.0 GB free"))
         assertTrue(Advisor.memorySummary(profile.copy(availRamMb = 0, totalRamMb = 0)).contains("unknown"))
+    }
+
+    @Test fun readsQuantizationAndRejectsSplitFiles() {
+        assertEquals("Q4_K_M", ModelCatalog.quantOf("Qwen3.5-2B-Q4_K_M.gguf"))
+        assertEquals("Q8_0", ModelCatalog.quantOf("SmolLM2-135M-Instruct-Q8_0.gguf"))
+        assertEquals("IQ3_XS", ModelCatalog.quantOf("Llama-3.2-1B-Instruct-IQ3_XS.gguf"))
+        assertEquals("BF16", ModelCatalog.quantOf("model-BF16.gguf"))
+        assertEquals("F16", ModelCatalog.quantOf("model-f16.gguf"))
+        assertEquals("Q4_0", ModelCatalog.quantOf("model-Q4_0.gguf"))
+        assertEquals("Q4", ModelCatalog.quantOf("Qwen3.5-4B-Q4.gguf"))
+        assertNull(ModelCatalog.quantOf("mystery.gguf"))
+
+        assertTrue(ModelCatalog.isSplitGguf("Qwen3.5-4B-Q4_K_M-00001-of-00002.gguf"))
+        assertTrue(ModelCatalog.isSplitGguf("model-00003-of-00012.gguf"))
+        assertTrue(ModelCatalog.isSplitGguf("model_00001-of-00002.gguf"))
+        assertFalse(ModelCatalog.isSplitGguf("Qwen3.5-2B-Q4_K_M.gguf"))
+        assertFalse(ModelCatalog.isSplitGguf("model.gguf"))
+    }
+
+    @Test fun thermalAndBatteryReadingsWarnWithoutBlockingModels() {
+        val hot = neo().copy(thermalStatus = "severe", batteryPercent = 9, charging = false)
+        val hotPlan = Advisor.recommend(hot)
+        assertTrue(hotPlan.warnings.any { it.contains("thermally throttled") })
+        assertTrue(hotPlan.warnings.any { it.contains("Battery is low") })
+        assertNotNull(hotPlan.recommended)
+        assertEquals("thermal severe · battery 9%", Advisor.powerSummary(hot))
+
+        val charging = hot.copy(charging = true)
+        assertFalse(Advisor.recommend(charging).warnings.any { it.contains("Battery is low") })
+        assertTrue(Advisor.powerSummary(charging).endsWith("· charging"))
+
+        val cool = neo().copy(thermalStatus = "nominal", batteryPercent = 80, charging = false)
+        val coolPlan = Advisor.recommend(cool)
+        assertFalse(coolPlan.warnings.any { it.contains("thermally throttled") || it.contains("Battery is low") })
+        assertEquals("thermal nominal · battery 80%", Advisor.powerSummary(cool))
+
+        val warm = hot.copy(thermalStatus = "moderate", batteryPercent = 40)
+        assertFalse(Advisor.recommend(warm).warnings.any { it.contains("thermally throttled") })
+        assertEquals("thermal unknown · battery unknown", Advisor.powerSummary(neo()))
+    }
+
+    @Test fun diagnosticsCoverDevicePlanModelsAndPrivacy() {
+        val plan = Advisor.recommend(neo(), listOf(w2b, wTiny), emptyMap())
+        val report = Diagnostics.report(
+            "0.4.0", neo(), plan, 2, 3, listOf(w2b, wTiny),
+            mapOf(id2b to pass(id2b, 4096)), true, 1_700_000_000_000L,
+        )
+        assertTrue(report.startsWith("Dæmon.Local 0.4.0 diagnostics"))
+        assertTrue(report.contains("generated 2023-11-"))
+        assertTrue(report.contains("device: Vivo I2202"))
+        assertTrue(report.contains("engine: android-arm64-v8.2 · usable · packaged"))
+        assertTrue(report.contains("plan: Suggested: Qwen3.5 2B"))
+        assertTrue(report.contains("models: 2 · 1.5 GB"))
+        assertTrue(report.contains("Qwen3.5-2B-Q4_K_M.gguf (1.4 GB) · verified 7.2 tok/s at 4096 tokens"))
+        assertTrue(report.contains("SmolLM2-135M-Instruct-Q4_K_M.gguf (107 MB) · untested"))
+        assertTrue(report.contains("chats: 2 · notes: 3 · screen privacy: on"))
+        assertTrue(report.contains("no internet permission"))
+
+        val empty = Diagnostics.report(
+            "0.4.0", neo().copy(deviceLabel = "", thermalStatus = "", batteryPercent = -1, charging = false),
+            Advisor.recommend(neo().copy(abis = listOf("x86_64"))), 0, 0, emptyList(), emptyMap(), false,
+            1_700_000_000_000L,
+        )
+        assertTrue(empty.contains("device: unknown"))
+        assertTrue(empty.contains("engine: android-x86_64 · not usable · not packaged"))
+        assertTrue(empty.contains("models: 0 · 0 MB"))
+        assertTrue(empty.contains("chats: 0 · notes: 0 · screen privacy: off"))
     }
 }
