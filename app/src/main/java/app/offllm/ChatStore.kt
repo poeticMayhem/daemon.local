@@ -14,6 +14,7 @@ import androidx.lifecycle.viewModelScope
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
@@ -30,8 +31,16 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 data class Entry(val role: String, val text: String)
-data class Weight(val id: String, val name: String, val bytes: Long) {
+data class Weight(
+    val id: String,
+    val name: String,
+    val bytes: Long,
+    val sha256: String = "",
+    val header: GgufHeader? = null,
+) {
     val label get() = name.removeSuffix(".gguf").replace(Regex("(?i)[-_]q[2-9].*$"), "").take(65)
+    val pinned: PinnedModel? get() = PinnedCatalog.byFilename(name)
+    val hashStatus: HashStatus get() = PinnedCatalog.hashStatus(this)
 }
 data class LiveFrame(val text: String = "", val pieces: Int = 0, val firstMs: Long = 0)
 data class ContextSnapshot(val tokens: Int, val limit: Int, val dropped: Int, val reserve: Int)
@@ -134,7 +143,12 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
     private var draftPersist: Job? = null
 
     val showOnboarding: Boolean get() = !onboarded || replayingOnboarding
-    val effectiveContext: Int get() = if (trainedLimit > 0) minOf(trainedLimit, context) else context
+    val effectiveContext: Int
+        get() {
+            val nativeLimit = if (trainedLimit > 0) trainedLimit else Int.MAX_VALUE
+            val headerLimit = current?.header?.contextLength?.takeIf { it > 0 } ?: Int.MAX_VALUE
+            return minOf(context, nativeLimit, headerLimit)
+        }
     val plan: SetupPlan get() = Advisor.recommend(device, models, verifications)
     val live = MutableStateFlow(LiveFrame())
 
@@ -144,9 +158,49 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
     private fun readModels() = runCatching {
         val a = JSONArray(prefs.getString("models", "[]"))
         List(a.length()) { i ->
-            val x = a.getJSONObject(i); Weight(x.getString("id"), x.getString("name"), x.getLong("bytes"))
+            val x = a.getJSONObject(i)
+            val header = if (x.has("header") && !x.isNull("header")) {
+                runCatching { decodeHeader(x.getJSONObject("header")) }.getOrNull()
+            } else null
+            Weight(
+                x.getString("id"), x.getString("name"), x.getLong("bytes"),
+                x.optString("sha256", ""), header,
+            )
         }.filter { it.id.matches(Regex("[a-f0-9-]{36}")) && modelFile(it).isFile }
     }.getOrDefault(emptyList())
+
+    private fun encodeHeader(h: GgufHeader): JSONObject = JSONObject()
+        .put("version", h.version)
+        .put("tensorCount", h.tensorCount)
+        .put("kvCount", h.kvCount)
+        .apply {
+            h.architecture?.let { put("architecture", it) }
+            h.modelName?.let { put("modelName", it) }
+            h.layerCount?.let { put("layerCount", it) }
+            h.embeddingLength?.let { put("embeddingLength", it) }
+            h.attentionHeadCount?.let { put("attentionHeadCount", it) }
+            h.attentionHeadCountKv?.let { put("attentionHeadCountKv", it) }
+            h.contextLength?.let { put("contextLength", it) }
+            h.slidingWindow?.let { put("slidingWindow", it) }
+            h.vocabSize?.let { put("vocabSize", it) }
+            h.headDimOverride?.let { put("headDimOverride", it) }
+        }
+
+    private fun decodeHeader(o: JSONObject): GgufHeader = GgufHeader(
+        version = o.optInt("version", 0),
+        tensorCount = o.optLong("tensorCount", 0L),
+        kvCount = o.optLong("kvCount", 0L),
+        architecture = if (o.has("architecture") && !o.isNull("architecture")) o.getString("architecture") else null,
+        modelName = if (o.has("modelName") && !o.isNull("modelName")) o.getString("modelName") else null,
+        layerCount = if (o.has("layerCount")) o.optInt("layerCount") else null,
+        embeddingLength = if (o.has("embeddingLength")) o.optInt("embeddingLength") else null,
+        attentionHeadCount = if (o.has("attentionHeadCount")) o.optInt("attentionHeadCount") else null,
+        attentionHeadCountKv = if (o.has("attentionHeadCountKv")) o.optInt("attentionHeadCountKv") else null,
+        contextLength = if (o.has("contextLength")) o.optInt("contextLength") else null,
+        slidingWindow = if (o.has("slidingWindow")) o.optInt("slidingWindow") else null,
+        vocabSize = if (o.has("vocabSize")) o.optInt("vocabSize") else null,
+        headDimOverride = if (o.has("headDimOverride")) o.optInt("headDimOverride") else null,
+    )
 
     private fun readLegacyHistory() = runCatching {
         val a = JSONArray(prefs.getString("history", "[]"))
@@ -191,7 +245,15 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
 
     private fun persistModels() {
         val a = JSONArray()
-        models.forEach { a.put(JSONObject().put("id", it.id).put("name", it.name).put("bytes", it.bytes)) }
+        models.forEach { m ->
+            val x = JSONObject()
+                .put("id", m.id)
+                .put("name", m.name)
+                .put("bytes", m.bytes)
+                .put("sha256", m.sha256)
+            m.header?.let { x.put("header", encodeHeader(it)) }
+            a.put(x)
+        }
         prefs.edit().putString("models", a.toString()).apply()
     }
 
@@ -478,11 +540,13 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
         val target = File(modelsDir, id + ".gguf")
         if (predicted > 0 && predicted > modelsDir.usableSpace - 96L * 1024L * 1024L) throw IOException("Not enough free storage to copy this model. Free up space or choose a smaller GGUF.")
         try {
+            val digest = MessageDigest.getInstance("SHA-256")
             val stream = resolver.openInputStream(uri) ?: throw IOException("This file could not be opened.")
             stream.buffered(256 * 1024).use { src ->
                 val header = ByteArray(4); var at = 0
                 while (at < 4) { val n = src.read(header, at, 4 - at); if (n <= 0) break; at += n }
                 if (!ChatRules.supportedHeader(header)) throw IOException("Not a GGUF model. Choose a text Instruct GGUF file.")
+                digest.update(header)
                 tmp.outputStream().buffered(256 * 1024).use { out ->
                     out.write(header)
                     var copied = 4L
@@ -492,6 +556,7 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
                         val n = src.read(buffer)
                         if (n <= 0) break
                         out.write(buffer, 0, n)
+                        digest.update(buffer, 0, n)
                         copied += n
                         if (copied - lastReport >= 32L * 1024 * 1024) {
                             lastReport = copied
@@ -501,8 +566,10 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
                 }
             }
             if (predicted > 0 && tmp.length() != predicted) throw IOException("The file copy was incomplete. Try importing it again.")
+            val sha256 = digest.digest().joinToString("") { "%02x".format(it) }
+            val header = GgufHeaderParser.parse(tmp)
             if (!tmp.renameTo(target)) throw IOException("The model could not be moved into private storage.")
-            return Weight(id, name, target.length())
+            return Weight(id, name, target.length(), sha256, header)
         } finally { tmp.delete() }
     }
 
@@ -583,10 +650,12 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
         val app = getApplication<Application>()
         val selection = Engines.resolve(device)
         val candidate = ModelCatalog.match(weight)
-        val offered = ChatRules.contextSize(
-            if (candidate != null) Advisor.suggestContext(device, selection, candidate)
+        val suggested = ChatRules.contextSize(
+            if (candidate != null) Advisor.suggestContext(device, selection, candidate, weight)
             else Advisor.suggestContext(device, selection, weight),
         )
+        val headerLimit = weight.header?.contextLength?.takeIf { it > 0 }
+        val offered = if (headerLimit != null) minOf(suggested, headerLimit) else suggested
         viewModelScope.launch {
             busy = "Testing ${weight.label}…"; error = null
             val before = AndroidProbe.ram(app)

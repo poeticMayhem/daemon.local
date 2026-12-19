@@ -685,6 +685,16 @@ private fun CatalogCard(
             fitLine, color = if (bad || fit is Fit.Blocked || (fit is Fit.Fits && fit.tight)) palette.warn else palette.muted,
             fontSize = 11.5.sp, lineHeight = 16.5.sp, modifier = Modifier.padding(top = 5.dp),
         )
+        val mem = advice.memory
+        if (mem != null) {
+            val safe = mem.safeBudgetBytes?.takeIf { it > 0 }?.let { " of ${formatMb((it / 1_000_000L).toInt())} safe" } ?: ""
+            Text(
+                "RAM verdict: ${mem.verdict.label} · ~${formatMb(mem.peakMb)} peak$safe" +
+                    if (mem.usedHeaderMetadata) " · GGUF header" else "",
+                color = if (mem.verdict == MemoryVerdict.TIGHT || mem.verdict == MemoryVerdict.RISKY || mem.verdict == MemoryVerdict.OVERFLOW) palette.warn else palette.muted,
+                fontSize = 11.sp, lineHeight = 15.5.sp, modifier = Modifier.padding(top = 3.dp),
+            )
+        }
         if (v != null) {
             TestFacts(v, palette, Modifier.padding(top = 5.dp))
             if (v.verdict != Verdict.PASS) {
@@ -718,6 +728,7 @@ internal fun ModelsSheet(vm: ChatStore, onClose: () -> Unit, onPick: () -> Unit,
     val context = LocalContext.current
     var remove by remember { mutableStateOf<Weight?>(null) }
     var copied by remember { mutableStateOf<String?>(null) }
+    var showAllPinned by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(copied) {
         if (copied != null) {
             delay(1600)
@@ -818,7 +829,28 @@ internal fun ModelsSheet(vm: ChatStore, onClose: () -> Unit, onPick: () -> Unit,
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     vm.models.forEach { w ->
-                        LibraryRow(w, vm, palette, locked, copied, copy, open, onClose) { remove = w }
+                        LibraryRow(w, libraryMemory(w, device, plan.engine), vm, palette, locked, copied, copy, open, onClose) { remove = w }
+                    }
+                }
+            }
+
+            SectionLabel("PINNED STARTER CATALOG", palette)
+            Text(
+                "Curated GGUF links with pinned sizes, SHA-256 hashes, and licenses. Open a page in your browser, download the file, then import it here. Vision projector links are listed, but image input is not supported in this build.",
+                color = palette.muted, fontSize = 11.5.sp, lineHeight = 17.sp, modifier = Modifier.padding(bottom = 9.dp),
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val shownPinned = if (showAllPinned) PinnedCatalog.ordered else PinnedCatalog.ordered.take(5)
+                shownPinned.forEach { model ->
+                    val imported = vm.models.firstOrNull { it.pinned?.id == model.id || it.name.equals(model.filename, ignoreCase = true) }
+                    StarterRow(model, imported, palette, copied, copy, open, onPick)
+                }
+                if (PinnedCatalog.all.size > 5) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                        SheetPill(
+                            if (showAllPinned) "Show fewer" else "Show all ${PinnedCatalog.all.size} pinned models",
+                            palette,
+                        ) { showAllPinned = !showAllPinned }
                     }
                 }
             }
@@ -874,7 +906,7 @@ internal fun ModelsSheet(vm: ChatStore, onClose: () -> Unit, onPick: () -> Unit,
             val currentCandidate = current?.let { ModelCatalog.match(it) }
             if (current != null && currentCandidate != null) {
                 Text(
-                    "Suggested context for ${currentCandidate.name} on this phone: ${shortContext(Advisor.suggestContext(device, plan.engine, currentCandidate))}.",
+                    "Suggested context for ${currentCandidate.name} on this phone: ${shortContext(Advisor.suggestContext(device, plan.engine, currentCandidate, current))}.",
                     color = palette.text, fontSize = 11.5.sp, lineHeight = 16.5.sp,
                 )
             }
@@ -920,10 +952,101 @@ internal fun ModelsSheet(vm: ChatStore, onClose: () -> Unit, onPick: () -> Unit,
     }
 }
 
+private fun libraryMemory(w: Weight, device: DeviceProfile, engine: EngineSelection): MemoryEstimate? {
+    if (w.header == null) return null
+    val candidate = ModelCatalog.match(w) ?: ModelCatalog.balanced
+    val context = Advisor.suggestContext(device, engine, candidate, w)
+    return Advisor.estimateMemory(device, candidate, context, w)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StarterRow(
+    model: PinnedModel,
+    imported: Weight?,
+    palette: Palette,
+    copied: String?,
+    onCopy: (String) -> Unit,
+    onOpen: (String) -> Unit,
+    onPick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(15.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(shape)
+            .background(if (imported != null) palette.accent.copy(alpha = .07f) else palette.bg.copy(alpha = .6f))
+            .border(1.dp, if (imported != null) palette.accent.copy(alpha = .30f) else palette.border.copy(alpha = .55f), shape)
+            .padding(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(model.name, color = palette.text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "${model.quant ?: "GGUF"} · ${humanSize(model.sizeBytes)}" +
+                        (model.companion?.let { " + ${humanSize(it.sizeBytes)} projector" } ?: ""),
+                    color = palette.accent, fontFamily = Mono, fontSize = 9.sp, letterSpacing = .3.sp,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+            if (imported != null) {
+                Spacer(Modifier.width(8.dp))
+                AdviceBadge("IN LIBRARY", palette.success, palette)
+            }
+        }
+        Text(model.description, color = palette.muted, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 6.dp))
+        if (model.isVision) {
+            Text(
+                "Vision projector: image input is not supported in this build. Copy the projector link if you use another runtime.",
+                color = palette.warn, fontSize = 10.5.sp, lineHeight = 15.sp, modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+        Text(
+            "${model.license} · ${model.repo}",
+            color = palette.muted.copy(alpha = .85f), fontFamily = Mono, fontSize = 8.5.sp, lineHeight = 12.5.sp,
+            modifier = Modifier.padding(top = 5.dp),
+        )
+        Text(
+            "SHA-256 ${model.sha256.take(16)}…",
+            color = palette.muted.copy(alpha = .75f), fontFamily = Mono, fontSize = 8.5.sp, lineHeight = 12.5.sp,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+        if (imported != null) {
+            val tone = when (imported.hashStatus) {
+                HashStatus.VERIFIED -> palette.success
+                HashStatus.MISMATCH -> palette.warn
+                else -> palette.muted
+            }
+            Text(
+                "Imported copy: ${imported.hashStatus.label}",
+                color = tone, fontSize = 10.5.sp, lineHeight = 15.sp, modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+        FlowRow(
+            Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (imported == null) {
+                SheetPill("Import GGUF", palette, accent = model.featured, onClick = onPick)
+            }
+            SheetPill(if (copied == model.downloadUrl) "Copied" else "Copy link", palette, accent = copied == model.downloadUrl) {
+                onCopy(model.downloadUrl)
+            }
+            OpenPageLink(model.downloadUrl, palette, onOpen)
+            val companionUrl = model.companionUrl
+            if (model.companion != null && companionUrl != null) {
+                SheetPill(if (copied == companionUrl) "Copied" else "Copy projector link", palette, accent = copied == companionUrl) {
+                    onCopy(companionUrl)
+                }
+                OpenPageLink(companionUrl, palette, onOpen)
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LibraryRow(
     w: Weight,
+    memory: MemoryEstimate?,
     vm: ChatStore,
     palette: Palette,
     locked: Boolean,
@@ -936,6 +1059,19 @@ private fun LibraryRow(
     val ready = w == vm.current
     val v = vm.verifications[w.id]
     val c = ModelCatalog.match(w)
+    val pinned = w.pinned
+    val hash = w.hashStatus
+    val header = w.header
+    val headerText = header?.let { h ->
+        buildList<String> {
+            h.architecture?.takeIf { it.isNotBlank() }?.let { add(it) }
+            h.layerCount?.let { add("$it layers") }
+            h.embeddingLength?.let { add("d$it") }
+            h.effectiveKvHeads?.let { add("$it kv heads") }
+            h.contextLength?.let { add("${shortContext(it)} ctx") }
+            h.slidingWindow?.let { add("${shortContext(it)} sliding") }
+        }.joinToString(" · ")
+    }
     val shape = RoundedCornerShape(15.dp)
     Column(
         Modifier.fillMaxWidth().clip(shape)
@@ -964,6 +1100,41 @@ private fun LibraryRow(
             SheetPill(if (ready) "Open" else "Load", palette, enabled = !locked || ready, accent = !ready) {
                 if (ready) onClose() else vm.load(w)
             }
+        }
+        Text(
+            pinned?.let { "Pinned model · ${it.license} · ${it.repo}" } ?: "Custom GGUF · not in the pinned starter catalog",
+            color = palette.muted.copy(alpha = .85f), fontFamily = Mono, fontSize = 8.5.sp, lineHeight = 12.5.sp,
+            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp),
+        )
+        val hashTone = when (hash) {
+            HashStatus.VERIFIED -> palette.success
+            HashStatus.MISMATCH -> palette.warn
+            else -> palette.muted
+        }
+        Text(
+            when (hash) {
+                HashStatus.VERIFIED -> "SHA-256 verified · ${w.sha256.take(12)}…"
+                HashStatus.MISMATCH -> "SHA-256 mismatch · pinned ${pinned?.sha256?.take(12) ?: "hash"}…"
+                HashStatus.UNHASHED -> "SHA-256 not recorded · import this file again to verify"
+                HashStatus.UNPINNED -> if (w.sha256.isNotBlank()) "SHA-256 ${w.sha256.take(12)}…" else "SHA-256 not recorded"
+            },
+            color = hashTone, fontFamily = Mono, fontSize = 8.5.sp, lineHeight = 12.5.sp,
+            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp),
+        )
+        if (header != null && !headerText.isNullOrBlank()) {
+            Text(
+                "GGUF v${header.version} · $headerText",
+                color = palette.muted.copy(alpha = .85f), fontFamily = Mono, fontSize = 8.5.sp, lineHeight = 12.5.sp,
+                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+        if (memory != null) {
+            val safe = memory.safeBudgetBytes?.takeIf { it > 0 }?.let { " of ${formatMb((it / 1_000_000L).toInt())} safe" } ?: ""
+            Text(
+                "RAM estimate: ~${formatMb(memory.peakMb)} peak at ${shortContext(memory.contextSize)} · ${memory.verdict.label}$safe",
+                color = if (memory.verdict == MemoryVerdict.TIGHT || memory.verdict == MemoryVerdict.RISKY || memory.verdict == MemoryVerdict.OVERFLOW) palette.warn else palette.muted,
+                fontSize = 10.5.sp, lineHeight = 15.sp, modifier = Modifier.padding(top = 4.dp),
+            )
         }
         Spacer(Modifier.height(7.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {

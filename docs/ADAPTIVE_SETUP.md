@@ -42,17 +42,40 @@ Resolution order: by platform, then preference. Android arm64 prefers v8.2 only 
 
 Sizes are estimates for deciding placement, not a downloader. Imported files are matched by parameter count parsed from the filename (`2B`, `135M`, `1.5B`, …); if no parameter count is found, by size within ±20%. `BROWSE_URL` opens Hugging Face's GGUF search in the browser — the app still has no internet access.
 
+### Pinned starter catalog, import hash, and header inspection (0.5.0)
+
+- `PinnedCatalog` (`PinnedCatalog.kt`) carries 11 curated entries from Blorple's catalog: 4 featured, 4 lite-eligible, 2 text-only entries with vision projector companions, and 1 upstream smoke-tested entry. Each entry stores size, SHA-256, license, repository, filename, flags, and optional companion metadata. The Models sheet shows five featured-first rows, an expand control for all 11, and copy-link/open-page actions. Vision entries display a warning that image input is not supported in this build.
+- `ChatStore.copyModel` hashes the copied bytes with a streaming SHA-256 `MessageDigest`. Before the temporary file is renamed it calls `GgufHeaderParser.parse(tmp)` (best-effort; any failure yields no header). `Weight` gains `sha256` and `header`, persisted in the `models` JSON; older entries load with an empty hash and no header.
+- Hash status (`HashStatus`) comes from `PinnedCatalog.hashStatus(filename, sha256)`: **SHA-256 verified**, **SHA-256 mismatch**, **SHA-256 not recorded** (blank hash), or **No pinned hash** (filename not pinned). Mismatch is displayed with the pinned digest prefix but does not reject the import; the native load and local test remain the authoritative compatibility check.
+- `GgufHeaderParser` reads GGUF magic, version (only v2/v3), tensor/KV counts, and interesting metadata keys without touching tensor data, bounded to the first 2 MB. It skips other KV types and arrays safely and captures: architecture, model name, layer count, embedding length, attention heads, KV heads, context length, sliding window, vocab count, and head-dimension override. Header `headDim` prefers the override, then embedding / attention heads.
+- The Models sheet library row shows pinned license/repository, hash status, parsed header summary, and a header-based RAM estimate when the file has a header. `ChatStore.effectiveContext` caps generation and verification by `header.contextLength` as well as the native trained limit and the selected context; the context rail's suggested-context line passes the current weight so the declared limit is respected.
+
 ### Suggested context
 
-- 4096 when the candidate supports it and available RAM ≥ max(min free RAM, estimated peak at 4096 + 1400 MB).
+- The candidate's max context is capped by the GGUF header's `context_length` when present.
+- 4096 when supported and available RAM ≥ max(min free RAM, estimated peak at 4096 + 1400 MB).
 - 2048 when supported and available RAM ≥ max(min free RAM, estimated peak at 2048 + 384 MB).
-- Otherwise 1024. With no RAM information the suggestion falls back to 2048.
+- Otherwise 1024. With no RAM information the suggestion falls back to 2048 (or the declared limit, if lower).
 
-Estimated peak = `fileMb × 1.06 + overheadMb + kvKbPerToken × context / 1024`.
+Legacy estimated peak = `fileMb × 1.06 + overheadMb + kvKbPerToken × context / 1024`. Header-based context suggestion still uses this formula as its sizing heuristic; fit uses the estimator below when a header exists.
 
-### Fit
+### Runtime memory estimator and fit (0.5.0)
 
-`Fit.Blocked` (with an explanation) when the engine is unusable, free storage is below file + 256 MB reserve, free RAM is below the candidate minimum, or estimated peak exceeds free RAM − 64 MB. On a phone with no available-RAM reading, total RAM below the candidate minimum blocks. `Fit.Fits` carries whether RAM is “tight” (below comfortable RAM or peak + 384 MB). Storage unknown (0) does not block.
+`RuntimeMemoryEstimator.estimate` follows llama.cpp allocation math: `weights + KV cache + compute buffer`.
+
+- **Exact header path** (`usedHeaderMetadata = true` when the header has layer count, head dim, and KV heads):
+  - KV cache = `layers × effectiveKvCtx × headDim × effectiveKvHeads × (bytesPerElemK + bytesPerElemV)`, where `effectiveKvCtx = min(context, sliding_window)` when a positive sliding window is declared.
+  - Compute buffer = `(vocabSize + embeddingLength) × microBatchSize × 4`; defaults are vocab 64000, embedding 2048, micro-batch 512.
+  - KV element bytes: F16 2.0, Q8_0 1.0625, Q4_0 0.5625; default is F16 for both K and V.
+- **Fallback path** (no header or incomplete geometry): approximates layers (`16 + 4 × billions`, clamped 16–48), 4 or 8 KV heads, head dim 128, and embedding from `1024 × sqrt(billions)`; `usedHeaderMetadata = false`.
+- **RAM tiers** from total RAM: Constrained `<4 GB` (0.45 total / 0.70 avail share), Entry `4–6 GB` (0.55 / 0.78), Mid-range `6–8 GB` (0.62 / 0.82), Flagship `8–12 GB` (0.68 / 0.85), High-memory `12+ GB` (0.75 / 0.88). Safe budget = min(total × share, available × share), using whichever readings exist; no readings mean `UNKNOWN`.
+- **Verdicts** by estimate / safe budget ratio: ≤0.72 **Fits comfortably** (`SAFE`), ≤0.92 **Tight fit**, ≤1.08 **High memory risk**, otherwise **Exceeds safe RAM** (`OVERFLOW`).
+- **Advisor integration:** with a header, `Advisor.fit` uses the estimator peak instead of the legacy peak. It blocks when the engine is unusable, storage is below file + 256 MB, free RAM is below the candidate minimum, the verdict is `OVERFLOW`, or peak exceeds free RAM − 64 MB. With no available-RAM reading and total RAM below the candidate minimum it blocks. `tight` follows the RAM verdict (`!= SAFE`) when a budget exists; legacy fit behavior is preserved when no header is recorded.
+- Catalog and library cards display the RAM verdict and safe budget; the library row shows the peak at the suggested context. A header-aware block explains the safe budget and suggests a smaller model or context.
+
+### Fit summary
+
+`Fit.Blocked` carries a reason and explanation (engine, storage, memory/overflow). `Fit.Fits` carries context, peak MB, and tight flag. Storage unknown (0) does not block. The native engine still decides whether a model actually loads.
 
 ## 4. Local verification (`ChatStore.verify`)
 
@@ -96,6 +119,7 @@ With no engine, no fitting model, or no model imported: chats, notes, note searc
 | `screenPrivacy` | Boolean for the secure-window flag |
 | `offllm.notes.v1` | JSON array of `{id, text, updatedAt}` (implementation key: `notes`) |
 | `offllm.verifications.v1` | JSON object of weight id → verification result (implementation key: `verifications`) |
+| `models` | JSON array of `{id, name, bytes, sha256, header}`; `header` stores parsed GGUF fields when available |
 | sample links / chats / prefs | unchanged from 0.2.0 |
 
 ## 8. Platform boundary

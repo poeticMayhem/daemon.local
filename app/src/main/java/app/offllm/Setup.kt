@@ -281,6 +281,7 @@ data class CandidateAdvice(
     val recommended: Boolean,
     val status: String,
     val reason: String,
+    val memory: MemoryEstimate? = null,
 )
 
 data class SetupPlan(
@@ -307,32 +308,55 @@ object Advisor {
     fun estimatedPeakMb(candidate: ModelCandidate, context: Int): Int =
         (candidate.fileMb * 1.06 + candidate.overheadMb + candidate.kvKbPerToken * context / 1024.0).roundToInt()
 
-    fun suggestContext(profile: DeviceProfile, engine: EngineSelection, candidate: ModelCandidate): Int {
-        if (!engine.usable) return minOf(2048, candidate.maxContext)
+    fun suggestContext(
+        profile: DeviceProfile,
+        engine: EngineSelection,
+        candidate: ModelCandidate,
+        weight: Weight? = null,
+    ): Int {
+        val headerLimit = weight?.header?.contextLength?.takeIf { it > 0 }
+        val maxCtx = if (headerLimit != null) minOf(candidate.maxContext, headerLimit) else candidate.maxContext
+        if (!engine.usable) return minOf(2048, maxCtx)
         val avail = profile.availRamMb
-        if (avail <= 0) return minOf(2048, candidate.maxContext)
-        if (candidate.maxContext >= 4096 && avail >= maxOf(candidate.minAvailRamMb, estimatedPeakMb(candidate, 4096) + 1400)) return 4096
-        if (candidate.maxContext >= 2048 && avail >= maxOf(candidate.minAvailRamMb, estimatedPeakMb(candidate, 2048) + 384)) return 2048
-        return 1024
+        if (avail <= 0) return minOf(2048, maxCtx)
+        if (maxCtx >= 4096 && avail >= maxOf(candidate.minAvailRamMb, estimatedPeakMb(candidate, 4096) + 1400)) return 4096
+        if (maxCtx >= 2048 && avail >= maxOf(candidate.minAvailRamMb, estimatedPeakMb(candidate, 2048) + 384)) return 2048
+        return if (maxCtx >= 1024) 1024 else maxCtx
     }
 
     fun suggestContext(profile: DeviceProfile, engine: EngineSelection, weight: Weight): Int {
-        ModelCatalog.match(weight)?.let { return suggestContext(profile, engine, it) }
+        ModelCatalog.match(weight)?.let { return suggestContext(profile, engine, it, weight) }
+        val limit = weight.header?.contextLength?.takeIf { it > 0 }
         val avail = profile.availRamMb
-        if (avail <= 0) return 2048
+        if (avail <= 0) return minOf(2048, limit ?: 2048)
         val working = (weight.bytes / 1_000_000L * 1.12f).toInt()
-        return when {
+        val picked = when {
             avail >= working + 1736 -> 4096
             avail >= working + 672 -> 2048
             else -> 1024
         }
+        return if (limit != null) minOf(picked, limit) else picked
     }
+
+    fun estimateMemory(
+        profile: DeviceProfile,
+        candidate: ModelCandidate,
+        context: Int,
+        weight: Weight? = null,
+    ): MemoryEstimate = RuntimeMemoryEstimator.estimate(
+        modelBytes = weight?.bytes?.takeIf { it > 0L } ?: candidate.approxBytes,
+        contextSize = context,
+        totalRamMb = profile.totalRamMb,
+        availRamMb = profile.availRamMb,
+        header = weight?.header,
+    )
 
     fun fit(
         profile: DeviceProfile,
         engine: EngineSelection,
         candidate: ModelCandidate,
         context: Int = suggestContext(profile, engine, candidate),
+        weight: Weight? = null,
     ): Fit {
         if (!engine.usable) return Fit.Blocked("No engine", engine.reason)
         val needStorage = candidate.fileMb + STORAGE_RESERVE_MB
@@ -342,13 +366,22 @@ object Advisor {
                 "Needs about ${formatMb(needStorage)} free storage for the GGUF and its private copy; ${formatMb(profile.freeStorageMb)} is free.",
             )
         }
-        val peak = estimatedPeakMb(candidate, context)
+        val estimate = if (weight?.header != null) estimateMemory(profile, candidate, context, weight) else null
+        val peak = estimate?.peakMb ?: estimatedPeakMb(candidate, context)
         val avail = profile.availRamMb
         if (avail > 0) {
             if (avail < candidate.minAvailRamMb) {
                 return Fit.Blocked(
                     "Memory",
                     "Needs at least ${formatMb(candidate.minAvailRamMb)} free RAM; ${formatMb(avail)} is free right now. Close other apps or choose a smaller model.",
+                )
+            }
+            if (estimate != null && estimate.verdict == MemoryVerdict.OVERFLOW) {
+                val budget = formatMb(((estimate.safeBudgetBytes ?: 0L) / 1_000_000L).toInt())
+                return Fit.Blocked(
+                    "Memory",
+                    "Needs about ${formatMb(peak)} of RAM at ${shortContext(context)} context including KV cache and compute buffers; " +
+                        "the safe budget for this phone is about $budget. Choose a smaller model or a smaller context.",
                 )
             }
             if (peak > avail - 64) {
@@ -363,7 +396,11 @@ object Advisor {
                 "This device has ${formatMb(profile.totalRamMb)} of RAM; the model needs at least ${formatMb(candidate.minAvailRamMb)} available.",
             )
         }
-        val tight = avail > 0 && avail < maxOf(candidate.comfortableRamMb, peak + 384)
+        val tight = if (estimate != null && estimate.verdict != MemoryVerdict.UNKNOWN) {
+            estimate.verdict != MemoryVerdict.SAFE
+        } else {
+            avail > 0 && avail < maxOf(candidate.comfortableRamMb, peak + 384)
+        }
         return Fit.Fits(context, peak, tight)
     }
 
@@ -456,8 +493,8 @@ object Advisor {
             val tested = matching.mapNotNull { w -> verifications[w.id]?.let { w to it } }.maxByOrNull { it.second.testedAt }
             val weight = tested?.first ?: matching.firstOrNull()
             val verification = tested?.second
-            val context = verification?.context?.takeIf { it > 0 } ?: suggestContext(profile, selection, candidate)
-            val placement = fit(profile, selection, candidate, context)
+            val context = verification?.context?.takeIf { it > 0 } ?: suggestContext(profile, selection, candidate, weight)
+            val placement = fit(profile, selection, candidate, context, weight)
             val verdict = verification?.verdict
             val status = when {
                 placement is Fit.Blocked -> "BLOCKED"
@@ -471,7 +508,10 @@ object Advisor {
                 candidate.paramsB > HEAVY_PARAMS_B -> "Large model. Only rely on it if it loads and passes the test on this phone."
                 else -> "Not tested on this phone yet. Import it and run the test to confirm speed and memory."
             }
-            CandidateAdvice(candidate, placement, context, verdict, verification, weight, false, status, reason)
+            CandidateAdvice(
+                candidate, placement, context, verdict, verification, weight, false, status, reason,
+                memory = estimateMemory(profile, candidate, context, weight),
+            )
         }
 
         val fitting = advices.filter { it.fit is Fit.Fits }

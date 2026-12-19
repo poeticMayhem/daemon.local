@@ -1,0 +1,61 @@
+# Third-party notices
+
+Dæmon.Local packages no model weights. Model names, sizes, repository paths, SHA-256 digests, licenses, and descriptions in the pinned starter catalog are metadata only; each model remains under its own license at the linked repository.
+
+## Blorple
+
+The starter model metadata and the GGUF header parsing and runtime memory estimation algorithms were adapted from Blorple v1.0.68 (`github.com/blorpleapp/blorple`, commit `ee57b0824cfbc3505b6341bb2df6fb94b5971d92`):
+
+- `lib/services/gguf_starter_catalog.dart` → `app/src/main/java/app/offllm/PinnedCatalog.kt`
+- `lib/services/gguf_header_parser.dart` → `app/src/main/java/app/offllm/Gguf.kt`
+- `lib/services/memory_estimator.dart` → `app/src/main/java/app/offllm/Gguf.kt`
+
+No Flutter UI, branding, model assets, or other Blorple source is included.
+
+```
+MIT License
+
+Copyright (c) 2026 Prashant C
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## Pinned starter models
+
+Sizes, SHA-256 digests, and licenses were read from the Hugging Face Hub API on 2026-11-26. Repositories and weights remain governed by their own licenses; nothing here grants rights to the weights.
+
+| Model | File | License | Repository |
+| --- | --- | --- | --- |
+| SmolVLM 500M (images) | `SmolVLM-500M-Instruct-Q8_0.gguf` (+ `mmproj-SmolVLM-500M-Instruct-Q8_0.gguf`) | Apache-2.0 | `ggml-org/SmolVLM-500M-Instruct-GGUF` |
+| MiniCPM-V 4.7 1B (images) | `MiniCPM-V-4_7-1B-Q4_K_M.gguf` (+ `mmproj-model-f16.gguf`) | Apache-2.0 | `openbmb/MiniCPM-V-4.7-1B-gguf` |
+| SmolLM2 360M Instruct | `SmolLM2-360M-Instruct-Q4_K_M.gguf` | Apache-2.0 | `unsloth/SmolLM2-360M-Instruct-GGUF` |
+| Qwen3 0.6B | `Qwen3-0.6B-Q4_K_M.gguf` | Apache-2.0 | `unsloth/Qwen3-0.6B-GGUF` |
+| Gemma 3 1B | `gemma-3-1b-it-Q4_K_M.gguf` | Gemma Terms of Use | `unsloth/gemma-3-1b-it-GGUF` |
+| Llama 3.2 1B Instruct | `Llama-3.2-1B-Instruct-Q4_K_M.gguf` | Llama 3.2 Community License | `unsloth/Llama-3.2-1B-Instruct-GGUF` |
+| Qwen3 1.7B | `Qwen3-1.7B-Q4_K_M.gguf` | Apache-2.0 | `unsloth/Qwen3-1.7B-GGUF` |
+| Llama 3.2 3B Instruct | `Llama-3.2-3B-Instruct-Q4_K_M.gguf` | Llama 3.2 Community License | `unsloth/Llama-3.2-3B-Instruct-GGUF` |
+| Qwen3 4B | `Qwen3-4B-Q4_K_M.gguf` | Apache-2.0 | `unsloth/Qwen3-4B-GGUF` |
+| Phi-4 mini Instruct | `Phi-4-mini-instruct-Q4_K_M.gguf` | MIT | `unsloth/Phi-4-mini-instruct-GGUF` |
+| Gemma 3 4B | `gemma-3-4b-it-Q4_K_M.gguf` | Gemma Terms of Use | `unsloth/gemma-3-4b-it-GGUF` |
+
+Links in the app open the repository page in the user's browser. Downloading and using a model may require accepting that model's license on Hugging Face.
+
+## llama.cpp
+
+The packaged native inference engine is built from llama.cpp under the MIT License. See [`third_party/llama.cpp.LICENSE`](third_party/llama.cpp.LICENSE) for the full notice.

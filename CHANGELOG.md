@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0 (trusted catalog + header-based fit; milestone v0.5a)
+
+- **Pinned starter catalog.** Ported 11 curated GGUF entries from Blorple's starter catalog with pinned sizes, SHA-256 digests, licenses, repositories, quantization, featured/lite flags, and two vision projector companions. Models sheet adds a **Pinned Starter Catalog** section (five shown first, expandable to all 11) with copy-link/open-page actions and an **IN LIBRARY** marker. Image input is explicitly marked unsupported for the vision entries.
+- **Import hashing and GGUF headers.** `copyModel` computes SHA-256 while streaming the copy and parses GGUF v2/v3 metadata from the temporary file before the rename. `Weight` persists `sha256` and the parsed header (version, architecture, name, layers, embedding, attention/KV heads, context, sliding window, vocab, head-dim override). Library and starter rows show hash status, pinned license/repository, parsed header summary, and header-based RAM estimate.
+- **Hash status.** Filename-matched imports report **SHA-256 verified**, **SHA-256 mismatch**, **SHA-256 not recorded** (older imports), or **No pinned hash** (custom GGUFs). A mismatch warns with the pinned prefix but does not block the import; native load and the local test remain the proof.
+- **Header-aware fit.** Added `RuntimeMemoryEstimator` (weights + KV cache + compute buffer, sliding-window cap, F16/Q8_0/Q4_0 KV element sizes, RAM tiers, safe budget and verdicts). `Advisor.fit` uses it whenever the imported weight has a header, blocks on `OVERFLOW` or peak above free RAM − 64 MB, and keeps the legacy filename/size fallback for headerless/imported-before-0.5 files. Context suggestions respect the declared `context_length`.
+- **Licensing.** Added `THIRD_PARTY_NOTICES.md` with the Blorple MIT notice, adapted-file list, and per-model license table; no weights, branding, or Blorple UI are bundled.
+- **Tests.** 46 JVM tests pass: added `GgufTest` (10 cases) covering the 11 pinned entries, hash formatting/statuses, parser valid/invalid/truncated/oversized-array paths, estimator geometry/sliding/quantization/fallback/tiers/verdicts, and Advisor fit/context/recommend integration.
+- **Version:** `versionName 0.5.0`, `versionCode 6`. Flagship APK still has no `INTERNET` or storage permission.
+
 ## 0.4.0 (durability + awareness)
 
 - **Settings sheet.** Screen privacy toggle (Android `FLAG_SECURE`, blocks screenshots and screen recording of the app), **Copy diagnostics** (device readings, engine, plan, model test results, counts — no chats, prompts, or note text), and **Wipe all local data** with confirmation. Version and no-cloud/no-internet statement are shown.

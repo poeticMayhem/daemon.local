@@ -6,7 +6,15 @@ The display name is **Dæmon.Local**; use `daemon.local` for the repository name
 
 Dæmon.Local is a native Android app for bringing your own text chat GGUF and running it on the device. It has no internet permission, cloud fallback, account, telemetry, or bundled model weights.
 
-## What is in 0.4.0
+## What is in 0.5.0 (trusted catalog + header-based fit)
+
+- **Pinned starter catalog.** The Models sheet lists 11 curated GGUF starter links with pinned file sizes, SHA-256 digests, licenses, repositories, quantization, and companion vision-projector metadata. Five featured-first entries show by default; **Show all 11 pinned models** expands the list. The app still cannot download anything: copy a link or open the Hugging Face page in your browser. The two vision entries are listed for reference, but image input is not supported in this build.
+- **Import hash check.** While copying a GGUF into private storage, the app computes its SHA-256 and compares it with the pinned digest for that filename. Library and starter rows report **SHA-256 verified**, **SHA-256 mismatch**, **SHA-256 not recorded** (older imports), or **No pinned hash** (custom files). A mismatch is a warning, not a silent rejection; the on-device test is still the proof.
+- **GGUF header metadata.** On import, the app reads the leading GGUF v2/v3 header without touching tensor weights: architecture, name, layer count, embedding size, attention/KV head counts, declared context length, sliding window, and vocab count. The library shows the parsed summary; suggested context respects the declared limit; older imports without stored headers use the existing fallback.
+- **Runtime memory estimate.** Fit now uses a conservative weights + KV cache + compute-buffer calculation when the header is available, including sliding-window caps and F16/Q8_0/Q4_0 KV element sizes. It reports a RAM verdict (Fits comfortably / Tight fit / High memory risk / Exceeds safe RAM / Unmeasured RAM) and safe budget, blocks on overflow, and keeps the previous filename/size heuristic when no header was recorded.
+- **Tests and notices.** 46 JVM tests pass (10 new `GgufTest` cases). Ported Blorple metadata and algorithms are credited in `THIRD_PARTY_NOTICES.md` with the MIT notice and per-model licenses. The APK still declares no `INTERNET` or storage permission and bundles no weights.
+
+## What was in 0.4.0
 
 - **Settings sheet.** Open it from the sidebar. Toggle **Screen privacy** (Android's secure-window flag blocks screenshots and screen recording of the app), **Copy diagnostics** (readings, engine, plan, test results, and counts — no chats, prompts, or note text), and **Wipe all local data** behind a confirmation. The sheet shows the version and the no-cloud statement.
 - **Drafts, rename, undo.** Typing is saved as a per-chat draft and restored after leaving or restarting; sending clears it. Chats can be renamed, and deleting one shows a 7-second **Undo**.
@@ -38,8 +46,8 @@ Onboarding, two themes, personas, multiple chats, Markdown rendering, starter mo
 
 1. Install the test APK on a 64-bit ARM Android phone (Android 8.0+).
 2. Put a text **Instruct** GGUF in Downloads before going offline. On the iQOO Neo 6, start with [Qwen3.5 2B Q4_K_M](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/tree/main). A smaller [SmolLM2 135M Instruct Q4_K_M](https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/tree/main) is a low-cost smoke-test model, not a reasoning recommendation. Choose the text GGUF, not an `mmproj` file.
-3. Turn on airplane mode. In Dæmon.Local, use **Set up a model → Import GGUF** and select the file. Leave enough free storage for the original and the private copy.
-4. When the model is ready, open **Models** and tap **Test** to run the short on-device verification; send a prompt. Try **Stop** while text is streaming. Close and reopen the app to check chat history. You can reload your imported models from **Models** without copying them again. Notes and Markdown export live in the sidebar and work with or without a model.
+3. Turn on airplane mode. In Dæmon.Local, use **Set up a model → Import GGUF** and select the file. The Models sheet's **Pinned Starter Catalog** lists hashes and licenses for 11 starter files (open the link in a browser before going offline). Leave enough free storage for the original and the private copy.
+4. When the model is ready, open **Models** and tap **Run test** to run the short on-device verification; confirm the row's SHA-256 status and parsed GGUF header, then send a prompt. Try **Stop** while text is streaming. Close and reopen the app to check chat history. You can reload your imported models from **Models** without copying them again. Notes and Markdown export live in the sidebar and work with or without a model.
 5. If a model is blocked or fails its test, the Models sheet explains why — start at **1K** context, choose a smaller quantization, or pick SmolLM2 135M. Inference is CPU-only in this version.
 
 ## Build from this repository
@@ -69,7 +77,7 @@ This invokes the same JNI source and tests both streamed bytes and cooperative c
 - Local pick-and-copy using Android’s file picker; no broad storage permission.
 - One active text model, multiple persistent conversations; model changes retain the open conversation. Imported files, chats, and preferences live in app-private storage. Load a model again after restarting.
 - CPU inference, 1K/2K/4K context, live text, Stop, Copy, Regenerate, and real last-run prompt token accounting. Experimental 8K/16K modes check available memory and respect the model’s declared limit. The context rail shows how much fit and whether older turns were dropped. A free-memory check is not a guarantee against OS memory pressure.
-- No image input, additional memory, tools, MCP, background inference, or in-app model downloads. Chat-template and architecture support are limited to the bundled engine; loading one GGUF is not a compatibility claim for all GGUFs.
+- No image input, additional memory, tools, MCP, background inference, or in-app model downloads. Vision projector links in the starter catalog are reference only. Chat-template and architecture support are limited to the bundled engine; loading one GGUF is not a compatibility claim for all GGUFs.
 - A real reasoning-model trial on the Neo 6 remains the acceptance test. The 4B target is not advertised as supported without hardware test results. See [test protocol](docs/DEVICE_TEST.md).
 
 ## Platform boundaries
@@ -83,4 +91,4 @@ This invokes the same JNI source and tests both streamed bytes and cooperative c
 
 ## Source and licenses
 
-The application and build scripts are separate from the upstream engine archive. The latter keeps its own MIT license, included in `third_party/llama.cpp.LICENSE`. User-imported model weights and Android/Gradle dependencies keep their respective licenses. The published application source does not yet specify an open-source license. The upstream MIT license applies to llama.cpp.
+The application and build scripts are separate from the upstream engine archive. The latter keeps its own MIT license, included in `third_party/llama.cpp.LICENSE`. Pinned starter-catalog metadata and the adapted GGUF header parser and memory estimator come from Blorple under the MIT license; see `THIRD_PARTY_NOTICES.md` for that notice and the per-model license table. User-imported model weights and Android/Gradle dependencies keep their respective licenses. The published application source does not yet specify an open-source license. The upstream MIT license applies to llama.cpp, and the Blorple MIT license applies to the adapted portions identified in the notices.
