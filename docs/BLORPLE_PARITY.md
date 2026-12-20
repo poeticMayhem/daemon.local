@@ -10,7 +10,7 @@ Reference: `github.com/blorpleapp/blorple` at `main`, v1.0.68 (2026-12-17), MIT,
 | `lib/services/gguf_header_parser.dart` | Reads architecture and context limit from the GGUF header | `Gguf.kt` (`GgufHeaderParser`), `ChatStore` import, `Advisor` context cap | algorithm | P0, done in 0.5.0 |
 | `lib/services/memory_estimator.dart` (274 lines) | Weights + KV cache + compute-buffer estimate against device RAM | `Gguf.kt` (`RuntimeMemoryEstimator`), `Advisor.fit` | algorithm | P0, done in 0.5.0 |
 | `lib/services/context_fit.dart` (101 lines) | Drops oldest turns in ~25% chunks so the kept prefix stays stable for KV-cache reuse | `ChatRules` | algorithm | P0 |
-| `lib/services/bm25_scorer.dart` (47 lines) + `hybrid_retrieval_service.dart` (205 lines) | BM25+ lexical scoring and hybrid retrieval | new `Rag.kt` | algorithm | P1 |
+| `lib/services/bm25_scorer.dart` (47 lines) + `hybrid_retrieval_service.dart` (205 lines) | BM25+ lexical scoring and hybrid retrieval | `Vault.kt` (`VaultRetrieval`) | algorithm | P1, lexical BM25+ and MMR fallback done in 0.5.1; dense/RRF deferred |
 | `lib/services/local_memory_service.dart` (359 lines) | Stored memories linked to turns | `ChatStore` | model | P1 |
 | `lib/services/chat_branch_service.dart` (71 lines) | Parent/child message tree with versions | `ChatStore` | model | P1 |
 | `lib/services/backup_migration_service.dart` (212 lines) | Password-derived AES-256-GCM backup with validation | `ChatStore` | format | P1 |
@@ -32,10 +32,20 @@ Flutter UI/widgets, remote Ollama/LM Studio/vLLM/OpenAI providers, MCP, Termux c
 
 Not automated in this environment: importing a real pinned model through Android's picker, verifying a real SHA-256 against Hugging Face, and seeing the resulting header/memory/verdict lines on a phone. Those remain in `docs/DEVICE_TEST.md`.
 
+## Second milestone: v0.5b — implemented in 0.5.1 (lexical phase)
+
+1. Added `Vault.kt`: `VaultChunker` splits Markdown by heading path (ignoring headings inside fenced code) and treats TXT as one section, producing 1,500-character target passages with 180-character overlap. Limits are 2 MB per file, 32 documents, and 4,000,000 characters.
+2. Ported the BM25+ scoring shape from Blorple's `bm25_scorer.dart`/`hybrid_retrieval_service.dart`: `k1 = 1.2`, `b = 0.75`, normalized `1 - exp(-score)`, Unicode `[\p{L}\p{N}]+` tokens with CJK bigrams and a small English stopword list. Added the Jaccard MMR fallback (`λ = 0.7`) over top candidates; no embeddings or RRF are used in this lexical phase.
+3. `ChatStore` imports UTF-8 TXT/Markdown into app-private storage, persists per-document chunks as JSON, lazily caches chunks, and deletes/wipes index files. Retrieval runs before prompt assembly; `ChatRules.promptFor` appends a bounded, untrusted-reference excerpt block (65% of context tokens in characters, clamped 650–5,200) and asks for `[Source N]` citations.
+4. `Entry` stores source metadata with each assistant reply so citations survive restarts and exports. `VaultUi` adds the sidebar/pill sheet, document list, deletion confirmation, and tappable source chips; Copy/Share and Markdown exports append source blocks; diagnostics reports document/passage counts.
+5. Acceptance: 9 new `VaultTest` cases (55 JVM tests total) cover chunking, fences/TXT, BM25+ relevance, no-result/stopword queries, accents/CJK, MMR diversity, budget truncation, prompt augmentation, citation exports, and diagnostics. Device acceptance is listed in `docs/DEVICE_TEST.md`.
+
+Not in this phase: PDF/Office/image/OCR ingestion, embedding models, vector search, RRF hybrid ranking, encrypted vault storage, biometric lock, and automatic memory extraction. Those remain deferred until an embedding/memory runtime is justified.
+
 ## Next milestones
 
-- **v0.5b — memory:** document import (TXT/Markdown/PDF text), BM25 + embeddings, cited answers, memory inspector.
-- **v0.5c — vault:** encrypted backup/restore, biometric lock, screen privacy integration.
+- **v0.5b follow-up — dense memory:** PDF text extraction, embeddings + RRF (`k = 60`) when an embedding runtime/model is justified, and a curated memory inspector with source links.
+- **v0.5c — vault hardening:** encrypted backup/restore, biometric lock, screen privacy integration.
 - **v0.5d — chat parity:** branching, message edit, tags, folders, prompt library, cross-chat search.
 - **v0.5e — Connect:** separate flavor with model search/download/resume and the network policy gateway.
 

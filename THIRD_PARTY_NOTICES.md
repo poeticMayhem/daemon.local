@@ -4,13 +4,15 @@ Dæmon.Local packages no model weights. Model names, sizes, repository paths, SH
 
 ## Blorple
 
-The starter model metadata and the GGUF header parsing and runtime memory estimation algorithms were adapted from Blorple v1.0.68 (`github.com/blorpleapp/blorple`, commit `ee57b0824cfbc3505b6341bb2df6fb94b5971d92`):
+The starter model metadata, GGUF header parsing and runtime memory estimation algorithms, and the BM25+/MMR lexical retrieval scoring approach were adapted from Blorple v1.0.68 (`github.com/blorpleapp/blorple`, commit `ee57b0824cfbc3505b6341bb2df6fb94b5971d92`):
 
 - `lib/services/gguf_starter_catalog.dart` → `app/src/main/java/app/offllm/PinnedCatalog.kt`
 - `lib/services/gguf_header_parser.dart` → `app/src/main/java/app/offllm/Gguf.kt`
 - `lib/services/memory_estimator.dart` → `app/src/main/java/app/offllm/Gguf.kt`
+- `lib/services/bm25_scorer.dart` → `app/src/main/java/app/offllm/Vault.kt` (BM25+ scoring)
+- `lib/services/hybrid_retrieval_service.dart` → `app/src/main/java/app/offllm/Vault.kt` (MMR Jaccard fallback; lexical-only, no embeddings or RRF in this build)
 
-No Flutter UI, branding, model assets, or other Blorple source is included.
+No Flutter UI, branding, model assets, embeddings, or other Blorple source is included.
 
 ```
 MIT License

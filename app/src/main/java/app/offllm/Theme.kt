@@ -10,7 +10,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 
 internal val Mono = FontFamily.Monospace
-internal const val APP_VERSION = "0.5.0"
+internal const val APP_VERSION = "0.5.1"
 
 data class Palette(
     val light: Boolean,

@@ -60,6 +60,7 @@ internal fun SidebarPanel(
     onClose: () -> Unit,
     onModels: () -> Unit,
     onPersonas: () -> Unit,
+    onVault: () -> Unit,
     onNotes: () -> Unit,
     onExport: () -> Unit,
     onExportAll: () -> Unit,
@@ -217,25 +218,31 @@ internal fun SidebarPanel(
                     SidebarTile("Personas", vm.persona.name, palette, Modifier.weight(1f), onClick = onPersonas)
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SidebarTile(
+                        "Vault", "${vm.documents.size} doc${if (vm.documents.size == 1) "" else "s"} · cited",
+                        palette, Modifier.weight(1f), onClick = onVault,
+                    )
                     SidebarTile("Notes", "${vm.notes.size} saved", palette, Modifier.weight(1f), onClick = onNotes)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     SidebarTile(
                         "Export chat", "Markdown .md", palette, Modifier.weight(1f),
                         enabled = vm.messages.isNotEmpty(), onClick = onExport,
                     )
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     SidebarTile(
                         "Export all", "backup .md", palette, Modifier.weight(1f),
                         enabled = vm.chats.any { it.messages.isNotEmpty() } || vm.notes.isNotEmpty(), onClick = onExportAll,
                     )
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     SidebarTile("Settings", "privacy & data", palette, Modifier.weight(1f), onClick = onSettings)
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     SidebarTile("Theme", if (palette.light) "Bitmap Light" else "Ocean Dark", palette, Modifier.weight(1f)) { vm.toggleTheme() }
-                    SidebarTile("Replay intro", "5 acts", palette, Modifier.weight(1f), enabled = !locked, onClick = onReplay)
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SidebarTile("Replay intro", "5 acts", palette, Modifier.weight(1f), enabled = !locked, onClick = onReplay)
                     SidebarTile("About", "v$APP_VERSION", palette, Modifier.weight(1f), onClick = onAbout)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     SidebarTile(
                         "Clear chat", "This chat only", palette, Modifier.weight(1f),
                         enabled = vm.messages.isNotEmpty() && !locked,
@@ -1468,7 +1475,7 @@ internal fun AboutDialog(onClose: () -> Unit, palette: Palette) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 Text(
-                    "A pocket-sized local model runner. Your prompts, chats, and imported GGUF files stay in this app’s private storage.",
+                    "A pocket-sized local model runner with a private vault. Your prompts, chats, vault documents, and imported GGUF files stay in this app’s private storage.",
                     fontSize = 13.sp, lineHeight = 19.sp,
                 )
                 AboutLine("No internet permission", "Nothing is uploaded, synced, or downloaded by the app.", palette)
@@ -1553,7 +1560,7 @@ internal fun SettingsSheet(vm: ChatStore, onClose: () -> Unit, palette: Palette)
                 Column(Modifier.weight(1f)) {
                     Text("Copy diagnostics", color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     Text(
-                        "Device readings, engine choice, model test results, and counts. No chats, prompts, or note text.",
+                        "Device readings, engine choice, model test results, vault passage counts, and item counts. No chats, prompts, note text, or document text.",
                         color = palette.muted, fontSize = 11.sp, lineHeight = 16.sp,
                         modifier = Modifier.padding(top = 2.dp, end = 8.dp),
                     )
@@ -1562,6 +1569,8 @@ internal fun SettingsSheet(vm: ChatStore, onClose: () -> Unit, palette: Palette)
                     val report = Diagnostics.report(
                         APP_VERSION, vm.device, vm.plan, vm.chats.size, vm.notes.size,
                         vm.models, vm.verifications, vm.screenPrivacy,
+                        vaultDocuments = vm.documents.size,
+                        vaultChunks = vm.documents.sumOf { it.chunkCount },
                     )
                     clipboard.setText(AnnotatedString(report))
                     Toast.makeText(context, "Diagnostics copied", Toast.LENGTH_SHORT).show()
@@ -1575,7 +1584,7 @@ internal fun SettingsSheet(vm: ChatStore, onClose: () -> Unit, palette: Palette)
             ) {
                 Text("Wipe all local data", color = palette.text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                 Text(
-                    "Removes chats, notes, drafts, imported models and their private copies, test results, and settings. This cannot be undone.",
+                    "Removes chats, notes, vault documents and their search passages, drafts, imported models and their private copies, test results, and settings. This cannot be undone.",
                     color = palette.muted, fontSize = 11.5.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 3.dp),
                 )
                 Spacer(Modifier.height(9.dp))
@@ -1594,7 +1603,7 @@ internal fun SettingsSheet(vm: ChatStore, onClose: () -> Unit, palette: Palette)
             onDismissRequest = { confirmWipe = false },
             containerColor = palette.surface, titleContentColor = palette.text, textContentColor = palette.muted,
             title = { Text("Wipe everything?") },
-            text = { Text("This removes every chat, note, draft, imported model, test result, and setting from this phone. Original files in your Downloads are not touched. This cannot be undone.") },
+            text = { Text("This removes every chat, note, vault document and its search passages, draft, imported model, test result, and setting from this phone. Original files in your Downloads are not touched. This cannot be undone.") },
             confirmButton = {
                 TextButton(
                     onClick = { confirmWipe = false; vm.wipeAll(); onClose() },

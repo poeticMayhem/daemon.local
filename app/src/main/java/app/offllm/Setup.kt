@@ -592,6 +592,32 @@ object ChatExport {
         return shown.answer.ifBlank { shown.reasoning ?: "" }.trim()
     }
 
+    fun answerWithSources(entry: Entry): String {
+        val body = replyFor(entry)
+        if (entry.citations.isEmpty()) return body
+        val sb = StringBuilder(body)
+        if (body.isNotEmpty()) sb.append("\n\n")
+        sb.append("Sources:\n")
+        entry.citations.forEach { c ->
+            sb.append("\n[").append(c.sourceIndex).append("] ").append(c.filename)
+            c.section?.takeIf { it.isNotBlank() }?.let { sb.append(" · ").append(it) }
+            sb.append("\n").append(c.excerpt.trim()).append("\n")
+        }
+        return sb.toString().trimEnd()
+    }
+
+    private fun appendSources(sb: StringBuilder, entry: Entry, heading: String) {
+        if (entry.citations.isEmpty()) return
+        sb.append("\n").append(heading).append("\n\n")
+        entry.citations.forEach { c ->
+            sb.append("- **[").append(c.sourceIndex).append("] ").append(c.filename).append("**")
+            c.section?.takeIf { it.isNotBlank() }?.let { sb.append(" · ").append(it) }
+            sb.append("\n\n")
+            c.excerpt.trim().lines().forEach { line -> sb.append("  > ").append(line).append("\n") }
+            sb.append("\n")
+        }
+    }
+
     fun chatMarkdown(
         chat: Chat,
         persona: Persona? = null,
@@ -611,7 +637,10 @@ object ChatExport {
                 "user" -> sb.append("\n## You\n\n").append(entry.text.trim()).append("\n")
                 "assistant" -> {
                     val body = replyFor(entry)
-                    if (body.isNotEmpty()) sb.append("\n## ").append(persona?.name ?: "Assistant").append("\n\n").append(body).append("\n")
+                    if (body.isNotEmpty()) {
+                        sb.append("\n## ").append(persona?.name ?: "Assistant").append("\n\n").append(body).append("\n")
+                    }
+                    appendSources(sb, entry, "### Sources")
                 }
                 else -> sb.append("\n## ").append(entry.role).append("\n\n").append(entry.text.trim()).append("\n")
             }
@@ -646,7 +675,10 @@ object ChatExport {
                 if (entry.role == "user") sb.append("**You:** ").append(entry.text.trim()).append("\n\n")
                 else if (entry.role == "assistant") {
                     val body = replyFor(entry)
-                    if (body.isNotEmpty()) sb.append("**").append(persona?.name ?: "Assistant").append(":** ").append(body).append("\n\n")
+                    if (body.isNotEmpty()) {
+                        sb.append("**").append(persona?.name ?: "Assistant").append(":** ").append(body).append("\n\n")
+                    }
+                    appendSources(sb, entry, "**Sources**")
                 }
             }
         }
@@ -670,6 +702,8 @@ object Diagnostics {
         verifications: Map<String, VerificationResult>,
         screenPrivacy: Boolean,
         now: Long = System.currentTimeMillis(),
+        vaultDocuments: Int = 0,
+        vaultChunks: Int = 0,
     ): String {
         val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(now))
         val sb = StringBuilder()
@@ -703,6 +737,8 @@ object Diagnostics {
         }
         sb.append("chats: ").append(chats).append(" · notes: ").append(notes)
             .append(" · screen privacy: ").append(if (screenPrivacy) "on" else "off").append("\n")
+        sb.append("vault: ").append(vaultDocuments).append(" docs · ").append(vaultChunks)
+            .append(" passages · BM25+ lexical retrieval\n")
         sb.append("engine license: llama.cpp (MIT) · app has no internet permission\n")
         return sb.toString().trimEnd() + "\n"
     }

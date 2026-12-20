@@ -99,6 +99,7 @@ internal fun ChatScreen(vm: ChatStore) {
     var sheet by rememberSaveable { mutableStateOf(false) }
     var personasSheet by rememberSaveable { mutableStateOf(false) }
     var notesSheet by rememberSaveable { mutableStateOf(false) }
+    var vaultSheet by rememberSaveable { mutableStateOf(false) }
     var sidebar by rememberSaveable { mutableStateOf(false) }
     var about by rememberSaveable { mutableStateOf(false) }
     var settings by rememberSaveable { mutableStateOf(false) }
@@ -133,7 +134,7 @@ internal fun ChatScreen(vm: ChatStore) {
     val messages = vm.messages
     val plan = vm.plan
     val visibleCount = messages.size + if (vm.isGenerating) 1 else 0
-    val overlays = sheet || personasSheet || notesSheet || sidebar || about || settings
+    val overlays = sheet || personasSheet || notesSheet || vaultSheet || sidebar || about || settings
     val dimTarget = when {
         overlays -> 0.40f
         visibleCount == 0 -> 1f
@@ -263,6 +264,8 @@ internal fun ChatScreen(vm: ChatStore) {
 
             Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 PersonaPill(vm.persona, palette) { focus.clearFocus(); personasSheet = true }
+                Spacer(Modifier.width(7.dp))
+                VaultPill(vm.documents.size, palette) { focus.clearFocus(); vaultSheet = true }
                 Spacer(Modifier.weight(1f))
                 if (vm.firstMs != null || vm.speed != null) {
                     val rate = vm.speed?.let { "$it tok/s" }
@@ -316,6 +319,7 @@ internal fun ChatScreen(vm: ChatStore) {
                 onClose = { sidebar = false },
                 onModels = { sidebar = false; sheet = true },
                 onPersonas = { sidebar = false; personasSheet = true },
+                onVault = { sidebar = false; vaultSheet = true },
                 onNotes = { sidebar = false; notesSheet = true },
                 onExport = {
                     sidebar = false
@@ -342,6 +346,7 @@ internal fun ChatScreen(vm: ChatStore) {
     if (sheet) ModelsSheet(vm, onClose = { sheet = false }, onPick = openFile, palette = palette)
     if (personasSheet) PersonasSheet(vm, onClose = { personasSheet = false }, palette = palette)
     if (notesSheet) NotesSheet(vm, onClose = { notesSheet = false }, palette = palette) { text, name -> startExport(text, name) }
+    if (vaultSheet) VaultSheet(vm, onClose = { vaultSheet = false }, palette = palette)
     if (about) AboutDialog(onClose = { about = false }, palette = palette)
     if (settings) SettingsSheet(vm, onClose = { settings = false }, palette = palette)
     if (clear) {
@@ -677,6 +682,7 @@ internal fun Message(entry: Entry, streaming: Boolean, palette: Palette, onCopy:
                 }
                 val answer = display.answer
                 if (answer.isNotBlank()) MarkdownView(answer, palette)
+                if (!user && entry.citations.isNotEmpty() && !streaming) CitationSources(entry, palette)
                 if (streaming && answer.isBlank() && reason == null) {
                     Text("Thinking on your device…", color = palette.muted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
                 }
@@ -691,10 +697,10 @@ internal fun Message(entry: Entry, streaming: Boolean, palette: Palette, onCopy:
         if (!user && !streaming) {
             Row(Modifier.padding(top = 2.dp, start = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 ActionChip(if (copied) "Copied" else "Copy", palette) {
-                    onCopy(display.answer.ifBlank { entry.text }); copied = true
+                    onCopy(ChatExport.answerWithSources(entry)); copied = true
                 }
                 if (share != null) {
-                    ActionChip("Share", palette) { share(display.answer.ifBlank { entry.text }) }
+                    ActionChip("Share", palette) { share(ChatExport.answerWithSources(entry)) }
                 }
                 if (onRegenerate != null) ActionChip("Regenerate", palette, onRegenerate)
             }

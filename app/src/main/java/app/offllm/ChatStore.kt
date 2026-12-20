@@ -14,6 +14,8 @@ import androidx.lifecycle.viewModelScope
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -30,7 +32,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class Entry(val role: String, val text: String)
+data class Entry(val role: String, val text: String, val citations: List<MessageCitation> = emptyList())
 data class Weight(
     val id: String,
     val name: String,
@@ -95,8 +97,15 @@ object ChatRules {
         return body.trim().replace(Regex("\\s+"), " ").take(90)
     }
 
-    fun promptFor(history: List<Entry>, next: String, systemPrompt: String = DEFAULT_SYSTEM): List<Entry> {
-        val result = mutableListOf(Entry("system", systemPrompt.ifBlank { DEFAULT_SYSTEM }))
+    fun promptFor(
+        history: List<Entry>,
+        next: String,
+        systemPrompt: String = DEFAULT_SYSTEM,
+        retrievedContext: String = "",
+    ): List<Entry> {
+        val base = systemPrompt.ifBlank { DEFAULT_SYSTEM }
+        val system = if (retrievedContext.isBlank()) base else base.trimEnd() + "\n\n" + retrievedContext.trim()
+        val result = mutableListOf(Entry("system", system))
         val prior = history.filter { it.text.isNotBlank() }.takeLast(80)
         var i = prior.indexOfFirst { it.role == "user" }.coerceAtLeast(0)
         while (i + 1 < prior.size) {
@@ -112,9 +121,11 @@ object ChatRules {
 class ChatStore(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("offllm", 0)
     private val modelsDir = File(app.filesDir, "models").apply { mkdirs() }
+    private val vaultDir = File(app.filesDir, "vault").apply { mkdirs() }
     private val work = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
     private var handle = 0L
     private var closed = false
+    private var vaultCache: List<VaultChunk>? = null
 
     var models by mutableStateOf(readModels()); private set
     var current by mutableStateOf<Weight?>(null); private set
@@ -135,6 +146,7 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
     var contextSnapshot by mutableStateOf<ContextSnapshot?>(null); private set
     var trainedLimit by mutableStateOf(0); private set
     var notes by mutableStateOf(readNotes()); private set
+    var documents by mutableStateOf(readDocuments()); private set
     var device by mutableStateOf(AndroidProbe.probe(app)); private set
     var verifications by mutableStateOf(readVerifications()); private set
     var lastLoadMs by mutableStateOf<Long?>(null); private set
@@ -207,11 +219,55 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
         List(a.length()) { i -> val x = a.getJSONObject(i); Entry(x.getString("role"), x.getString("text")) }
     }.getOrDefault(emptyList())
 
+    private fun encodeCitation(c: MessageCitation): JSONObject = JSONObject()
+        .put("index", c.sourceIndex)
+        .put("docId", c.documentId)
+        .put("title", c.title)
+        .put("filename", c.filename)
+        .put("chunk", c.chunkIndex)
+        .put("excerpt", c.excerpt)
+        .put("score", c.score)
+        .apply { c.section?.let { put("section", it) } }
+
+    private fun decodeCitations(e: JSONObject): List<MessageCitation> {
+        val a = e.optJSONArray("citations") ?: return emptyList()
+        val out = ArrayList<MessageCitation>()
+        for (i in 0 until a.length()) {
+            val c = a.optJSONObject(i) ?: continue
+            val excerpt = c.optString("excerpt", "")
+            if (excerpt.isBlank()) continue
+            val section = if (c.has("section") && !c.isNull("section")) {
+                c.optString("section", "").ifBlank { null }
+            } else null
+            out.add(
+                MessageCitation(
+                    sourceIndex = c.optInt("index", i + 1),
+                    documentId = c.optString("docId", ""),
+                    title = c.optString("title", ""),
+                    filename = c.optString("filename", "document"),
+                    section = section,
+                    chunkIndex = c.optInt("chunk", 0),
+                    excerpt = excerpt,
+                    score = c.optDouble("score", 0.0),
+                ),
+            )
+        }
+        return out
+    }
+
     private fun chatsJson(list: List<Chat>): String {
         val root = JSONArray()
         list.forEach { chat ->
             val msgs = JSONArray()
-            chat.messages.forEach { e -> msgs.put(JSONObject().put("role", e.role).put("text", e.text)) }
+            chat.messages.forEach { e ->
+                val x = JSONObject().put("role", e.role).put("text", e.text)
+                if (e.citations.isNotEmpty()) {
+                    val cites = JSONArray()
+                    e.citations.forEach { cites.put(encodeCitation(it)) }
+                    x.put("citations", cites)
+                }
+                msgs.put(x)
+            }
             root.put(JSONObject().put("id", chat.id).put("title", chat.title).put("pinned", chat.pinned)
                 .put("updatedAt", chat.updatedAt).put("messages", msgs))
         }
@@ -233,7 +289,10 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
             List(a.length()) { i ->
                 val x = a.getJSONObject(i)
                 val m = x.optJSONArray("messages") ?: JSONArray()
-                val msgs = List(m.length()) { j -> val e = m.getJSONObject(j); Entry(e.getString("role"), e.getString("text")) }
+                val msgs = List(m.length()) { j ->
+                    val e = m.getJSONObject(j)
+                    Entry(e.getString("role"), e.getString("text"), decodeCitations(e))
+                }
                 Chat(x.getString("id"), x.getString("title"), msgs, x.optBoolean("pinned", false), x.optLong("updatedAt", 0L))
             }.filter { it.id.matches(Regex("[a-f0-9-]{36}")) }
         }.getOrDefault(emptyList())
@@ -269,6 +328,175 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
         val a = JSONArray()
         notes.forEach { a.put(JSONObject().put("id", it.id).put("text", it.text).put("updatedAt", it.updatedAt)) }
         prefs.edit().putString("notes", a.toString()).apply()
+    }
+
+    private fun vaultFile(id: String) = File(vaultDir, "$id.json")
+
+    private fun readDocuments(): List<VaultDocument> = runCatching {
+        val a = JSONArray(prefs.getString("vaultDocs", "[]"))
+        List(a.length()) { i ->
+            val x = a.getJSONObject(i)
+            VaultDocument(
+                id = x.getString("id"),
+                title = x.getString("title"),
+                filename = x.getString("filename"),
+                updatedAt = x.optLong("updatedAt", 0L),
+                charCount = x.optInt("chars", 0),
+                chunkCount = x.optInt("chunks", 0),
+            )
+        }.filter {
+            it.id.matches(Regex("[a-f0-9-]{36}")) && it.chunkCount > 0 && vaultFile(it.id).isFile
+        }
+    }.getOrDefault(emptyList())
+
+    private fun persistDocuments() {
+        val a = JSONArray()
+        documents.forEach { d ->
+            a.put(
+                JSONObject().put("id", d.id).put("title", d.title).put("filename", d.filename)
+                    .put("updatedAt", d.updatedAt).put("chars", d.charCount).put("chunks", d.chunkCount),
+            )
+        }
+        prefs.edit().putString("vaultDocs", a.toString()).apply()
+    }
+
+    private fun readVaultChunks(docs: List<VaultDocument>): List<VaultChunk> {
+        val out = ArrayList<VaultChunk>()
+        for (doc in docs) {
+            runCatching {
+                val root = JSONObject(vaultFile(doc.id).readText(Charsets.UTF_8))
+                val chunks = root.getJSONArray("chunks")
+                for (i in 0 until chunks.length()) {
+                    val c = chunks.getJSONObject(i)
+                    val content = c.optString("content", "")
+                    if (content.isBlank()) continue
+                    val section = if (c.has("section") && !c.isNull("section")) {
+                        c.optString("section", "").ifBlank { null }
+                    } else null
+                    out.add(VaultChunk(doc.id, doc.title, doc.filename, c.optInt("index", i), section, content))
+                }
+            }
+        }
+        return out
+    }
+
+    private fun persistVaultChunks(doc: VaultDocument, chunks: List<VaultChunk>) {
+        vaultDir.mkdirs()
+        val arr = JSONArray()
+        chunks.forEach { c ->
+            val x = JSONObject().put("index", c.index).put("content", c.content)
+            c.section?.let { x.put("section", it) }
+            arr.put(x)
+        }
+        val root = JSONObject().put("id", doc.id).put("chunks", arr)
+        val tmp = File(vaultDir, doc.id + ".part")
+        val target = vaultFile(doc.id)
+        try {
+            tmp.writeText(root.toString(), Charsets.UTF_8)
+            if (!tmp.renameTo(target)) throw IOException("The document could not be saved in private storage.")
+        } finally {
+            if (tmp.exists()) tmp.delete()
+        }
+    }
+
+    private fun readVaultDocument(uri: Uri): Pair<VaultDocument, List<VaultChunk>> {
+        val resolver = getApplication<Application>().contentResolver
+        var name = "document.txt"
+        var predicted = -1L
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                if (!c.isNull(0)) name = c.getString(0)
+                if (!c.isNull(1)) predicted = c.getLong(1)
+            }
+        }
+        name = name.replace(Regex("[\\r\\n\\t]"), " ").trim().take(160).ifBlank { "document.txt" }
+        val ext = name.substringAfterLast('.', "").lowercase()
+        if (ext != "txt" && ext != "md" && ext != "markdown") {
+            throw IOException("Choose a .txt or .md file. PDF, Office, and binary files are not supported in this build.")
+        }
+        if (predicted > VaultLimits.MAX_DOCUMENT_BYTES) {
+            throw IOException("This document is larger than 2 MB. Split it into smaller text files first.")
+        }
+        val out = ByteArrayOutputStream()
+        val input = resolver.openInputStream(uri) ?: throw IOException("This file could not be opened.")
+        input.use { stream ->
+            val buffer = ByteArray(64 * 1024)
+            var total = 0
+            while (true) {
+                val n = stream.read(buffer)
+                if (n <= 0) break
+                total += n
+                if (total > VaultLimits.MAX_DOCUMENT_BYTES) {
+                    throw IOException("This document is larger than 2 MB. Split it into smaller text files first.")
+                }
+                out.write(buffer, 0, n)
+            }
+        }
+        if (out.size() == 0) throw IOException("This document is empty.")
+        val decoder = Charsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+        val decoded = try {
+            decoder.decode(ByteBuffer.wrap(out.toByteArray())).toString()
+        } catch (e: Exception) {
+            throw IOException("This does not look like a UTF-8 text document.")
+        }
+        val text = decoded.removePrefix("\uFEFF").replace("\r\n", "\n").replace('\r', '\n')
+        if (text.indexOf('\u0000') >= 0) throw IOException("This does not look like a plain-text document.")
+        if (text.isBlank()) throw IOException("This document is empty.")
+        val id = UUID.randomUUID().toString()
+        val title = name.substringBeforeLast('.').trim().take(80).ifBlank { "Document" }
+        val chunks = VaultChunker.chunk(id, title, name, text)
+        if (chunks.isEmpty()) throw IOException("No readable text was found in this document.")
+        return VaultDocument(id, title, name, System.currentTimeMillis(), text.length, chunks.size) to chunks
+    }
+
+    fun importDocument(uri: Uri) {
+        if (busy != null || isGenerating || closed) return
+        viewModelScope.launch {
+            busy = "Reading document…"; error = null
+            try {
+                val existing = documents
+                if (existing.size >= VaultLimits.MAX_DOCUMENTS) {
+                    throw IOException("Vault is full: ${VaultLimits.MAX_DOCUMENTS} documents maximum. Delete one first.")
+                }
+                val pair = withContext(Dispatchers.IO) {
+                    val read = readVaultDocument(uri)
+                    if (existing.sumOf { it.charCount.toLong() } + read.first.charCount > VaultLimits.MAX_TOTAL_CHARS) {
+                        throw IOException("Vault text limit reached. Delete a document before importing more.")
+                    }
+                    persistVaultChunks(read.first, read.second)
+                    read
+                }
+                documents = listOf(pair.first) + documents
+                persistDocuments()
+                vaultCache = null
+            } catch (e: Exception) {
+                error = e.message ?: "Could not import this document."
+            } finally { busy = null }
+        }
+    }
+
+    fun removeDocument(id: String) {
+        if (busy != null || isGenerating || closed) return
+        val doc = documents.firstOrNull { it.id == id } ?: return
+        documents = documents.filterNot { it.id == id }
+        persistDocuments()
+        vaultCache = null
+        viewModelScope.launch(Dispatchers.IO) { runCatching { vaultFile(doc.id).delete() } }
+    }
+
+    private suspend fun vaultChunks(): List<VaultChunk> {
+        val cached = vaultCache
+        if (cached != null) return cached
+        val docs = documents
+        if (docs.isEmpty()) {
+            vaultCache = emptyList()
+            return emptyList()
+        }
+        val loaded = withContext(Dispatchers.IO) { readVaultChunks(docs) }
+        vaultCache = loaded
+        return loaded
     }
 
     private fun readDrafts(): Map<String, String> = runCatching {
@@ -631,11 +859,13 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
                 withContext(work) {
                     if (old != 0L) NativeEngine.close(old)
                     modelsDir.listFiles()?.forEach { it.delete() }
+                    vaultDir.listFiles()?.forEach { it.delete() }
                 }
                 draftPersist?.cancel()
                 prefs.edit().clear().apply()
                 models = emptyList(); chats = emptyList(); activeId = ""; messages = emptyList()
-                notes = emptyList(); verifications = emptyMap(); drafts = emptyMap()
+                notes = emptyList(); documents = emptyList(); vaultCache = null
+                verifications = emptyMap(); drafts = emptyMap()
                 onboarded = false; replayingOnboarding = false; screenPrivacy = false
                 context = 2048; persona = Personas.byId("daemon"); theme = AppTheme.OCEAN
                 lastLoadMs = null; resetRunStats(); error = null
@@ -765,12 +995,12 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
         if (prompt.isBlank() || busy != null || isGenerating || handle == 0L || closed) return false
         if (!memoryAllows()) return false
         val base = messages
-        val series = ChatRules.promptFor(base, prompt, persona.systemPrompt)
+        val p = persona
         val firstUser = base.none { it.role == "user" }
         val title = if (firstUser) ChatRules.titleFor(prompt) else null
         replaceActiveMessages((base + Entry("user", prompt)).takeLast(80), title)
         updateDraft("")
-        launchGeneration(series)
+        launchGeneration(base, prompt, p.systemPrompt, p.temperature)
         return true
     }
 
@@ -782,74 +1012,96 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
         if (lastUser < 0) return false
         val prompt = base[lastUser].text
         val before = base.take(lastUser)
-        val series = ChatRules.promptFor(before, prompt, persona.systemPrompt)
+        val p = persona
         replaceActiveMessages(before + Entry("user", prompt), null)
-        launchGeneration(series)
+        launchGeneration(before, prompt, p.systemPrompt, p.temperature)
         return true
     }
 
-    private fun launchGeneration(series: List<Entry>) {
+    private fun launchGeneration(base: List<Entry>, prompt: String, systemPrompt: String, temp: Float) {
         val engine = handle
         val size = effectiveContext
-        val temp = persona.temperature
         val app = getApplication<Application>()
         NativeEngine.resetStop(engine)
         isGenerating = true; stopping = false; error = null; speed = null; firstMs = null; live.value = LiveFrame()
         var memoryStop = false
         viewModelScope.launch {
-            val guard = launch {
-                while (isActive) {
-                    delay(1500)
-                    val ram = AndroidProbe.ram(app)
-                    if (ram.lowMemory || ram.availMb in 1 until 192) {
-                        memoryStop = true
-                        if (handle != 0L) NativeEngine.cancel(handle)
-                        break
+            try {
+                var retrieved: RetrievedContext? = null
+                try {
+                    val chunks = vaultChunks()
+                    if (chunks.isNotEmpty()) {
+                        retrieved = withContext(Dispatchers.Default) {
+                            val hits = VaultRetrieval.retrieve(chunks, prompt)
+                            VaultRetrieval.contextFor(hits, size)
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    error = "Vault search failed: ${e.message ?: "unknown error"}"
+                }
+                if (stopping) return@launch
+                val series = ChatRules.promptFor(base, prompt, systemPrompt, retrieved?.promptBlock.orEmpty())
+                val citations = retrieved?.citations.orEmpty()
+                val guard = launch {
+                    while (isActive) {
+                        delay(1500)
+                        val ram = AndroidProbe.ram(app)
+                        if (ram.lowMemory || ram.availMb in 1 until 192) {
+                            memoryStop = true
+                            if (handle != 0L) NativeEngine.cancel(handle)
+                            break
+                        }
                     }
                 }
-            }
-            try {
-                val result = withContext(work) {
-                    val result = ByteArrayOutputStream()
-                    val clock = SystemClock.elapsedRealtime()
-                    var first = 0L; var last = 0L; var pieces = 0
-                    val failure = runCatching {
-                        NativeEngine.generate(
-                            engine,
-                            series.map { it.role.encodeToByteArray() }.toTypedArray(),
-                            series.map { it.text.encodeToByteArray() }.toTypedArray(),
-                            size, 512, temp,
-                        ) { bytes ->
-                            result.write(bytes)
-                            pieces++
-                            val now = SystemClock.elapsedRealtime()
-                            if (first == 0L) first = now
-                            if (now - last >= 45) {
-                                live.value = LiveFrame(result.toByteArray().decodeToString().trimEnd('\uFFFD'), pieces, first - clock)
-                                last = now
+                try {
+                    val result = withContext(work) {
+                        val result = ByteArrayOutputStream()
+                        val clock = SystemClock.elapsedRealtime()
+                        var first = 0L; var last = 0L; var pieces = 0
+                        val failure = runCatching {
+                            NativeEngine.generate(
+                                engine,
+                                series.map { it.role.encodeToByteArray() }.toTypedArray(),
+                                series.map { it.text.encodeToByteArray() }.toTypedArray(),
+                                size, 512, temp,
+                            ) { bytes ->
+                                result.write(bytes)
+                                pieces++
+                                val now = SystemClock.elapsedRealtime()
+                                if (first == 0L) first = now
+                                if (now - last >= 45) {
+                                    live.value = LiveFrame(result.toByteArray().decodeToString().trimEnd('\uFFFD'), pieces, first - clock)
+                                    last = now
+                                }
                             }
-                        }
-                    }.exceptionOrNull()
-                    val elapsed = SystemClock.elapsedRealtime() - first
-                    val stat = NativeEngine.contextStats(engine)
-                    val snap = if (stat.size == 4 && stat[0] > 0) ContextSnapshot(stat[0], stat[1], stat[2], stat[3]) else null
-                    RunResult(
-                        LiveFrame(result.toByteArray().decodeToString(), pieces, if (first != 0L) first - clock else 0),
-                        if (first != 0L && elapsed >= 200 && pieces > 1) ((pieces - 1) * 1000f / elapsed * 10).roundToInt() / 10f else null,
-                        failure, snap,
-                    )
+                        }.exceptionOrNull()
+                        val elapsed = SystemClock.elapsedRealtime() - first
+                        val stat = NativeEngine.contextStats(engine)
+                        val snap = if (stat.size == 4 && stat[0] > 0) ContextSnapshot(stat[0], stat[1], stat[2], stat[3]) else null
+                        RunResult(
+                            LiveFrame(result.toByteArray().decodeToString(), pieces, if (first != 0L) first - clock else 0),
+                            if (first != 0L && elapsed >= 200 && pieces > 1) ((pieces - 1) * 1000f / elapsed * 10).roundToInt() / 10f else null,
+                            failure, snap,
+                        )
+                    }
+                    val stopped = stopping
+                    val reply = result.frame.text.trim().trimEnd('\uFFFD')
+                    if (reply.isNotEmpty()) {
+                        replaceActiveMessages((messages + Entry("assistant", reply, citations)).takeLast(80), null)
+                    } else if (!stopped && !memoryStop && result.error == null) {
+                        error = "The model returned no text. Try a different chat GGUF."
+                    }
+                    if (result.error != null && !stopped && !memoryStop) error = result.error.message ?: "Generation failed."
+                    if (memoryStop) {
+                        error = "Stopped: the phone ran low on memory. The reply is saved up to that point; try 2K context or a smaller model."
+                    }
+                    firstMs = result.frame.firstMs.takeIf { it > 0 }; speed = result.rate; contextSnapshot = result.context
+                } finally {
+                    guard.cancel()
                 }
-                val stopped = stopping
-                val reply = result.frame.text.trim().trimEnd('\uFFFD')
-                if (reply.isNotEmpty()) replaceActiveMessages((messages + Entry("assistant", reply)).takeLast(80), null)
-                else if (!stopped && !memoryStop && result.error == null) error = "The model returned no text. Try a different chat GGUF."
-                if (result.error != null && !stopped && !memoryStop) error = result.error.message ?: "Generation failed."
-                if (memoryStop) {
-                    error = "Stopped: the phone ran low on memory. The reply is saved up to that point; try 2K context or a smaller model."
-                }
-                firstMs = result.frame.firstMs.takeIf { it > 0 }; speed = result.rate; contextSnapshot = result.context
             } finally {
-                guard.cancel()
                 live.value = LiveFrame(); isGenerating = false; stopping = false
             }
         }
