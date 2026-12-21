@@ -203,140 +203,73 @@ internal fun DaemonScene(
 ) {
     val animated = remember { ValueAnimator.areAnimatorsEnabled() }
     val time = rememberSceneTime(active && animated)
-    val glyphs = remember { ramEtching() }
-    val inkPaint = remember {
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textAlign = Paint.Align.CENTER
-            typeface = Typeface.MONOSPACE
-        }
-    }
-    val ripples = remember { mutableStateListOf<Ripple>() }
     var target by remember { mutableStateOf(Offset.Zero) }
     val drift = animateOffsetAsState(
         targetValue = target,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessLow),
-        label = "daemon drift",
+        animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessLow),
+        label = "ambient drift",
     )
     val tapModifier = if (interactive) Modifier.pointerInput(Unit) {
         detectTapGestures { pos ->
-            val now = SystemClock.uptimeMillis()
-            ripples.add(Ripple(pos.x, pos.y, now))
-            if (ripples.size > 8) ripples.removeAt(0)
             val w = size.width.toFloat(); val h = size.height.toFloat()
-            val dx = (pos.x - w * .5f).coerceIn(-w * .085f, w * .085f)
-            val dy = (pos.y - h * .42f).coerceIn(-h * .055f, h * .055f)
-            target = Offset(dx, dy)
+            target = Offset(
+                ((pos.x - w * .5f) / w * 26f).coerceIn(-16f, 16f),
+                ((pos.y - h * .42f) / h * 20f).coerceIn(-12f, 12f),
+            )
         }
     } else Modifier
 
-    LaunchedEffect(active, ripples.isNotEmpty()) {
-        if (!active) { ripples.clear(); target = Offset.Zero; return@LaunchedEffect }
-        while (ripples.isNotEmpty()) {
-            withFrameNanos { }
-            val now = SystemClock.uptimeMillis()
-            ripples.removeAll { now - it.start > 1650L }
-        }
-        target = Offset.Zero
-    }
-
     val background = modifier.then(tapModifier).drawWithCache {
-        val centre = Offset(size.width * .5f, size.height * .42f)
-        val radius = maxOf(size.width, size.height) * .74f
-        val colors = if (palette.light) listOf(Color(0xFFFFFDF7), Color(0xFFF3EEE3), Color(0xFFE8E1D2))
-        else listOf(Color(0xFF123448), Color(0xFF081A26), Color(0xFF03080D))
-        val fog = Brush.radialGradient(colors, center = centre, radius = radius)
-        onDrawBehind { drawRect(fog) }
+        val wash = Brush.verticalGradient(0f to palette.bg, 0.55f to palette.bgDeep, 1f to palette.bg)
+        onDrawBehind { drawRect(wash) }
     }
 
     Canvas(background) {
         val t = time.value
-        val speed = if (generating) 1.7f else 1f
-        val tau = t * speed
-        val w = size.width; val h = size.height
+        val w = size.width
+        val h = size.height
         val d = dim.coerceIn(0f, 1f)
-        val ink = palette.sceneInk
-        val light = palette.light
+        val breathe = 1f + (if (generating) .10f * sin(t * 2.2f).toFloat() else .025f * sin(t * .7f).toFloat())
 
-        // Halftone current / rising phosphor dust.
-        val step = 21.dp.toPx()
-        val cols = (w / step).toInt() + 1
-        val rows = (h / step).toInt() + 1
-        for (r in 0 until rows) {
-            val yBase = r * step
-            for (c in 0 until cols) {
-                val x = c * step + (if (r % 2 == 0) 0f else step * .5f)
-                val g = grain[(r * 31 + c * 7) % grain.size]
-                val wave = sin(x * .011f + tau * .7f + r * .55f + g.phase * 6.28f)
-                val wave2 = cos(yBase * .009f - tau * .5f + c * .31f)
-                val b = ((wave + wave2) * .25f + .5f) * (.35f + .65f * g.light)
-                if (light) {
-                    drawCircle(ink.copy(alpha = (0.045f + 0.12f * b) * d), step * .055f * (0.5f + g.light), Offset(x, yBase))
-                } else {
-                    val rise = (((g.y - tau * .022f * (.35f + g.light)) % 1f) + 1f) % 1f
-                    val yy = rise * h
-                    val alpha = (0.10f + 0.24f * b) * d
-                    drawCircle(ink.copy(alpha = alpha), if (g.light > .93f) 1.8f else 1.0f,
-                        Offset(x + sin(tau + g.phase * 6.28f) * 3f, yy))
-                }
-            }
-        }
+        val topRadius = min(w, h) * .72f
+        val topCentre = Offset(w * .88f + drift.value.x * .7f, h * .10f + drift.value.y)
+        drawCircle(
+            Brush.radialGradient(
+                listOf(palette.tint.copy(alpha = .22f * d * breathe), palette.tint.copy(alpha = .07f * d), Color.Transparent),
+                center = topCentre, radius = topRadius,
+            ),
+            radius = topRadius, center = topCentre,
+        )
 
-        // Soft aura behind the etching.
-        if (!light) {
-            val aura = .10f * d * (1f + (if (generating) .45f * sin(t * 5f).toFloat() else 0f))
+        val lowRadius = min(w, h) * .62f
+        val lowCentre = Offset(w * .06f - drift.value.x * .5f, h * .88f - drift.value.y)
+        drawCircle(
+            Brush.radialGradient(
+                listOf(palette.accentAlt.copy(alpha = .12f * d), Color.Transparent),
+                center = lowCentre, radius = lowRadius,
+            ),
+            radius = lowRadius, center = lowCentre,
+        )
+
+        for (i in 0 until 9) {
+            val ph = t * .07f + i * 1.71f
+            val fx = (i * .37f + .06f * sin(ph) + 1f) % 1f
+            val fy = (i * .61f + .05f * cos(ph * .8f) + 1f) % 1f
+            val rise = if (generating) (1f - ((t * .035f + i * .17f) % 1f)).let { it * .08f } else 0f
+            val centre = Offset((.12f + .76f * fx) * w + drift.value.x, (.16f + .68f * (fy - rise + 1f) % 1f) * h)
             drawCircle(
-                Brush.radialGradient(listOf(palette.accent.copy(alpha = aura), Color.Transparent), center = Offset(w * .5f, h * .42f), radius = min(w, h) * .44f),
-                radius = min(w, h) * .44f, center = Offset(w * .5f, h * .42f),
+                palette.tint.copy(alpha = (.13f + .06f * sin(ph).toFloat()) * d),
+                radius = (2.2f + (i % 3) * 1.5f).dp.toPx(),
+                center = centre,
             )
         }
 
-        // Touch ripples with orbiting plus glyphs.
-        val now = SystemClock.uptimeMillis()
-        for (rp in ripples) {
-            val age = ((now - rp.start) / 1650f).coerceIn(0f, 1f)
-            val radius = 14.dp.toPx() + age * min(w, h) * .34f
-            val a = (1f - age) * .55f * d
-            val origin = Offset(rp.x, rp.y)
-            drawCircle(ink.copy(alpha = a * .7f), radius, origin, style = Stroke(1.6.dp.toPx()))
-            drawCircle(ink.copy(alpha = a * .35f), radius * .62f, origin, style = Stroke(1.dp.toPx()))
-            inkPaint.textSize = 11.dp.toPx()
-            inkPaint.color = ink.toArgb()
-            inkPaint.alpha = (a * 255).toInt().coerceIn(0, 255)
-            drawIntoCanvas { cv ->
-                val native = cv.nativeCanvas
-                for (k in 0 until 8) {
-                    val ang = k * PI.toFloat() / 4f + age * 1.6f
-                    native.drawText("+", rp.x + cos(ang) * radius, rp.y + sin(ang) * radius, inkPaint)
-                }
-            }
-        }
-
-        // The ram-skull glyph etching.
-        val scale = min(w * .86f / 210f, h * .50f / 193f)
-        val centreX = w * .5f + drift.value.x
-        val centreY = h * .42f + drift.value.y
-        val floatY = sin(tau * .52f) * scale * 1.35f
-        val rocking = cos(tau * .52f) * .012f
-        val pulse = (sin(tau * 1.04f) + 1f) * .035f
-        inkPaint.textSize = scale * 4.45f
-        inkPaint.color = if (light) 0xFF15130E.toInt() else 0xFFDFFBFF.toInt()
-        drawIntoCanvas { cv ->
-            val native = cv.nativeCanvas
-            for (g in glyphs) {
-                val settle = ((assemble - g.phase * .34f) / (1f - g.phase * .34f)).coerceIn(0f, 1f)
-                if (settle <= 0f) continue
-                val ease = settle * settle * (3f - 2f * settle)
-                val xf = g.x - 109f
-                val yf = g.y - 101f
-                val travel = (1f - ease) * (1f - ease)
-                val x = centreX + (xf - yf * rocking + (g.phase - .5f) * 104f * travel) * scale
-                val y = centreY + (yf + xf * rocking + (-30f + 64f * g.phase) * travel) * scale + floatY
-                val glow = .88f + pulse + .05f * sin(tau + g.x * .047f).toFloat()
-                val shimmer = 1f + (if (generating) .10f else .04f) * sin(tau * 2.6f + g.phase * 5f).toFloat()
-                val a = g.weight * ease * glow * d * shimmer
-                inkPaint.alpha = (a * 255).toInt().coerceIn(0, 255)
-                native.drawText(g.char, x, y, inkPaint)
-            }
+        if (generating) {
+            val ring = min(w, h) * (.30f + .012f * sin(t * 1.7f).toFloat())
+            drawCircle(
+                palette.tint.copy(alpha = .10f * d), radius = ring,
+                center = Offset(w * .5f, h * .40f), style = Stroke(1.2.dp.toPx()),
+            )
         }
     }
 }

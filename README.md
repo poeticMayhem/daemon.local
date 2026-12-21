@@ -6,6 +6,16 @@ The display name is **Dæmon.Local**; use `daemon.local` for the repository name
 
 Dæmon.Local is a native Android app for bringing your own text chat GGUF and running it on the device. It also keeps a private local vault of your TXT and Markdown notes for cited answers. It has no internet permission, cloud fallback, account, telemetry, bundled model weights, or embedding model.
 
+## What is in 0.6.0 (Blorple-inspired visual redesign)
+
+- **A calmer visual system.** The app now uses a Blorple-inspired neutral/lavender palette, deep aubergine dark theme, soft tonal surfaces, restrained borders, large rounded cards and sheets, dark pill calls to action, and occasional serif hero text. Layout and final colors are intentionally easy to revisit.
+- **Chat rebuilt around breathing room.** A quieter header and model selector, a single-line context meter, rounded composer, serif first-run greeting, tonal user bubbles, plain assistant prose, compact source cards, and understated Copy/Share/Regenerate chips. Markdown headings, lists, quotes, and code blocks follow the same type scale.
+- **Every surface restyled.** Vault, sidebar, Models, Notes, Personas, About, Settings, dialogs, and empty states share the same cards, pills, spacing, and sentence-case labels. The sidebar keeps its search, pin, rename, delete/undo, export, and privacy controls.
+- **Calmer onboarding and motion.** The five-act intro keeps its short explanations and removes the old ASCII scene and its samplers. It uses ambient lavender glows, slow dots, serif headlines, pill buttons, progress segments, Skip, and Light/Dark choice cards. Later intros use the same tokens.
+- **Lighter motion.** The chat background is no longer a drifting ASCII ram. It is a quiet ambient field of soft radial light, slow dots, and a faint generation ring, respecting the system animation setting.
+- **New-install default.** Fresh installs and reset flows start in the neutral Light theme (`AppTheme.BITMAP` internally); Dark is available from onboarding and the sidebar. Existing saved theme choices are unchanged.
+- **Version and checks.** Version `0.6.0` (versionCode 8). All 55 JVM unit tests pass, and the debug APK still requests no `INTERNET` or storage permission. Illustrative previews are in `docs/redesign-v0.6.0/`; see `docs/VERIFICATION.md` for build details and `docs/DEVICE_TEST.md` for on-phone checks.
+
 ## What is in 0.5.1 (private vault + cited local retrieval)
 
 - **Private vault.** Import `.txt`, `.md`, or `.markdown` files from Android's file picker into app-private storage. Limits are 2 MB per file, 32 documents, and 4,000,000 characters total. UTF-8 text only; empty, NUL/binary, oversized, over-limit, and unsupported files are refused. No storage permission is requested.

@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -51,20 +53,20 @@ private fun charsLabel(n: Int): String =
 @Composable
 internal fun VaultPill(count: Int, palette: Palette, onClick: () -> Unit) {
     Row(
-        Modifier.clip(CircleShape).background(palette.glass).border(1.dp, palette.border.copy(alpha = .6f), CircleShape)
-            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 10.dp, vertical = 6.dp),
+        Modifier.clip(CircleShape).background(palette.surface.copy(alpha = .86f))
+            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text("▤", color = palette.accent, fontSize = 10.sp)
-        Text("Vault $count", color = palette.text, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+        Text("▤", color = palette.tint, fontSize = 10.sp)
+        Text("Vault $count", color = palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
 @Composable
 private fun VaultSectionLabel(text: String, palette: Palette) {
     Text(
-        text, color = palette.muted, fontFamily = Mono, fontSize = 9.sp, letterSpacing = 1.2.sp,
-        modifier = Modifier.padding(top = 18.dp, bottom = 8.dp),
+        sentenceLabel(text), color = palette.muted, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold,
+        letterSpacing = .1.sp, modifier = Modifier.padding(top = 22.dp, bottom = 9.dp),
     )
 }
 
@@ -82,6 +84,7 @@ internal fun VaultSheet(vm: ChatStore, onClose: () -> Unit, palette: Palette) {
 
     ModalBottomSheet(
         onDismissRequest = onClose,
+        shape = ModalSheetShape,
         containerColor = palette.surface,
         contentColor = palette.text,
         scrimColor = palette.scrim,
@@ -90,33 +93,34 @@ internal fun VaultSheet(vm: ChatStore, onClose: () -> Unit, palette: Palette) {
     ) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()
-                .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+                .padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
         ) {
-            KickerFlag("PRIVATE VAULT / CITED ANSWERS", palette, accent = true)
-            Spacer(Modifier.height(10.dp))
-            Text("Vault", color = palette.text, fontSize = 29.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-1).sp)
+            KickerFlag("Private vault · cited answers", palette, accent = true)
+            Spacer(Modifier.height(12.dp))
+            Text("Vault", color = palette.text, fontFamily = Serif, fontSize = 34.sp, fontWeight = FontWeight.Normal, letterSpacing = (-0.4).sp)
             Text(
                 "Add text and Markdown files to private storage. Dæmon.Local searches them on this phone and gives the model only the most relevant passages, with numbered sources you can tap open.",
-                color = palette.muted, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 4.dp),
+                color = palette.muted, fontSize = 13.5.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 4.dp),
             )
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(18.dp))
 
             Row(
-                Modifier.fillMaxWidth().alpha(if (locked) .45f else 1f).clip(RoundedCornerShape(16.dp))
-                    .background(Brush.horizontalGradient(listOf(palette.accent, palette.accentAlt)))
+                Modifier.fillMaxWidth().alpha(if (locked) .45f else 1f).clip(CardShape).background(palette.accent)
                     .clickable(enabled = !locked, role = Role.Button) {
                         picker.launch(arrayOf("text/*", "application/markdown", "application/octet-stream"))
                     }
-                    .padding(horizontal = 16.dp, vertical = 13.dp),
+                    .padding(horizontal = 18.dp, vertical = 15.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("＋", color = palette.onAccent, fontSize = 17.sp, fontWeight = FontWeight.Bold, lineHeight = 19.sp)
-                Spacer(Modifier.width(8.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Import document", color = palette.onAccent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    Text("TXT or Markdown · max 2 MB", color = palette.onAccent.copy(alpha = .72f), fontSize = 10.5.sp)
+                Box(Modifier.size(38.dp).clip(CircleShape).background(palette.onAccent.copy(alpha = .14f)), contentAlignment = Alignment.Center) {
+                    Text("＋", color = palette.onAccent, fontSize = 18.sp, fontWeight = FontWeight.Medium, lineHeight = 20.sp)
                 }
-                Text("from this phone", color = palette.onAccent.copy(alpha = .7f), fontSize = 10.5.sp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Import document", color = palette.onAccent, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text("TXT or Markdown · max 2 MB", color = palette.onAccent.copy(alpha = .72f), fontSize = 11.5.sp, modifier = Modifier.padding(top = 1.dp))
+                }
+                Text("→", color = palette.onAccent, fontSize = 18.sp, fontWeight = FontWeight.Medium)
             }
 
             val busy = vm.busy
@@ -140,9 +144,8 @@ internal fun VaultSheet(vm: ChatStore, onClose: () -> Unit, palette: Palette) {
             if (docs.isEmpty()) {
                 Text(
                     "The vault is empty. Import a .txt or .md file — study notes, documentation, a manual, or a journal. Documents are copied into this app’s private storage and are never uploaded.",
-                    color = palette.muted, fontSize = 12.5.sp, lineHeight = 18.sp,
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(palette.bg.copy(alpha = .55f))
-                        .border(1.dp, palette.border.copy(alpha = .5f), RoundedCornerShape(14.dp)).padding(13.dp),
+                    color = palette.muted, fontSize = 13.sp, lineHeight = 19.sp,
+                    modifier = Modifier.fillMaxWidth().clip(SmallCardShape).background(palette.raised.copy(alpha = .6f)).padding(16.dp),
                 )
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -154,8 +157,8 @@ internal fun VaultSheet(vm: ChatStore, onClose: () -> Unit, palette: Palette) {
 
             VaultSectionLabel("HOW RETRIEVAL WORKS", palette)
             Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(palette.bg.copy(alpha = .5f))
-                    .border(1.dp, palette.border.copy(alpha = .5f), RoundedCornerShape(16.dp)).padding(13.dp),
+                Modifier.fillMaxWidth().clip(SmallCardShape).background(palette.raised.copy(alpha = .55f))
+                    .padding(16.dp),
             ) {
                 VaultFact("RANKING", "BM25+ keyword search with Unicode tokens and CJK bigrams. Exact names, phrases, and technical terms rank highest.", palette)
                 VaultFact("DIVERSITY", "MMR (λ = 0.7) keeps the top passages from repeating the same chunk or near-duplicate text.", palette)
@@ -175,6 +178,7 @@ internal fun VaultSheet(vm: ChatStore, onClose: () -> Unit, palette: Palette) {
     if (doomed != null) {
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
+            shape = DialogShape,
             containerColor = palette.surface, titleContentColor = palette.text, textContentColor = palette.muted,
             title = { Text("Delete this document?") },
             text = { Text("“${doomed.filename}” and its search passages are removed from the vault. Old replies keep their quoted sources. The original file in your Downloads is not touched.") },
@@ -193,31 +197,30 @@ internal fun VaultSheet(vm: ChatStore, onClose: () -> Unit, palette: Palette) {
 
 @Composable
 private fun VaultDocRow(doc: VaultDocument, locked: Boolean, palette: Palette, onDelete: () -> Unit) {
-    val shape = RoundedCornerShape(15.dp)
     Row(
-        Modifier.fillMaxWidth().clip(shape).background(palette.raised.copy(alpha = .75f))
-            .border(1.dp, palette.border.copy(alpha = .45f), shape).padding(start = 13.dp, end = 7.dp, top = 10.dp, bottom = 10.dp),
+        Modifier.fillMaxWidth().clip(SmallCardShape).background(palette.raised)
+            .padding(start = 16.dp, end = 10.dp, top = 13.dp, bottom = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             Text(
-                doc.title, color = palette.text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold,
+                doc.title, color = palette.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Text(
                 "${doc.filename} · ${charsLabel(doc.charCount)} · ${doc.chunkCount} passage${if (doc.chunkCount == 1) "" else "s"}",
-                color = palette.accent, fontFamily = Mono, fontSize = 8.5.sp, lineHeight = 12.5.sp,
-                modifier = Modifier.padding(top = 2.dp), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                color = palette.tint, fontSize = 11.5.sp, lineHeight = 16.sp,
+                modifier = Modifier.padding(top = 3.dp), maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
             Text(
                 "Added ${timeAgo(doc.updatedAt)} · searchable offline",
-                color = palette.muted, fontFamily = Mono, fontSize = 8.sp,
+                color = palette.muted, fontSize = 11.sp,
                 modifier = Modifier.padding(top = 2.dp),
             )
         }
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(8.dp))
         Text(
-            "Delete", color = palette.muted, fontSize = 11.5.sp, fontWeight = FontWeight.Medium,
+            "Delete", color = palette.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium,
             modifier = Modifier.alpha(if (locked) .4f else 1f).clip(CircleShape)
                 .clickable(enabled = !locked, role = Role.Button, onClick = onDelete)
                 .padding(horizontal = 8.dp, vertical = 6.dp),
@@ -227,12 +230,12 @@ private fun VaultDocRow(doc: VaultDocument, locked: Boolean, palette: Palette, o
 
 @Composable
 private fun VaultFact(label: String, text: String, palette: Palette) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.Top) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.Top) {
         Text(
-            label, color = palette.accent, fontFamily = Mono, fontSize = 8.sp, letterSpacing = .6.sp,
-            modifier = Modifier.width(100.dp).padding(top = 1.dp),
+            sentenceLabel(label), color = palette.text, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.width(104.dp).padding(top = 1.dp, end = 8.dp),
         )
-        Text(text, color = palette.muted, fontSize = 11.sp, lineHeight = 15.5.sp, modifier = Modifier.weight(1f))
+        Text(text, color = palette.muted, fontSize = 12.5.sp, lineHeight = 18.sp, modifier = Modifier.weight(1f))
     }
 }
 
@@ -243,35 +246,33 @@ internal fun CitationSources(entry: Entry, palette: Palette) {
     Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
         HorizontalDivider(color = palette.border.copy(alpha = .45f))
         Text(
-            "SOURCES  /  ${entry.citations.size} FROM YOUR VAULT", color = palette.muted, fontFamily = Mono,
-            fontSize = 8.5.sp, letterSpacing = .8.sp, modifier = Modifier.padding(top = 8.dp, bottom = 3.dp),
+            "Sources · ${entry.citations.size} from your vault", color = palette.muted,
+            fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp),
         )
         entry.citations.forEach { c ->
-            val shape = RoundedCornerShape(10.dp)
             Row(
-                Modifier.fillMaxWidth().padding(top = 3.dp).clip(shape).background(palette.bg.copy(alpha = .45f))
-                    .border(1.dp, palette.border.copy(alpha = .45f), shape)
+                Modifier.fillMaxWidth().padding(top = 4.dp).clip(SmallCardShape).background(palette.raised.copy(alpha = .72f))
                     .clickable(role = Role.Button) { selected = c }
-                    .padding(horizontal = 9.dp, vertical = 7.dp),
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "[${c.sourceIndex}]", color = palette.accent, fontFamily = Mono, fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold, modifier = Modifier.width(28.dp),
+                    "[${c.sourceIndex}]", color = palette.tint, fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold, modifier = Modifier.width(30.dp),
                 )
                 Column(Modifier.weight(1f)) {
                     Text(
                         c.filename + (c.section?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
-                        color = palette.text, fontSize = 11.5.sp, fontWeight = FontWeight.Medium,
+                        color = palette.text, fontSize = 12.5.sp, fontWeight = FontWeight.Medium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         c.excerpt.replace(Regex("\\s+"), " ").take(110), color = palette.muted,
-                        fontSize = 10.sp, lineHeight = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        fontSize = 11.sp, lineHeight = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 1.dp),
                     )
                 }
-                Text("›", color = palette.muted, fontSize = 15.sp, modifier = Modifier.padding(start = 6.dp))
+                Text("›", color = palette.muted, fontSize = 16.sp, modifier = Modifier.padding(start = 6.dp))
             }
         }
     }
@@ -279,13 +280,14 @@ internal fun CitationSources(entry: Entry, palette: Palette) {
     if (open != null) {
         AlertDialog(
             onDismissRequest = { selected = null },
+            shape = DialogShape,
             containerColor = palette.surface, titleContentColor = palette.text, textContentColor = palette.muted,
             title = {
                 Column {
-                    Text("Source [${open.sourceIndex}]", color = palette.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text("Source [${open.sourceIndex}]", color = palette.text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
                     Text(
                         open.filename + (open.section?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
-                        color = palette.accent, fontFamily = Mono, fontSize = 9.5.sp, lineHeight = 14.sp,
+                        color = palette.tint, fontSize = 11.5.sp, lineHeight = 16.sp,
                         modifier = Modifier.padding(top = 3.dp),
                     )
                 }

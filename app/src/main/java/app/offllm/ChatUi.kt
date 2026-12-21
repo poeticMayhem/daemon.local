@@ -178,15 +178,15 @@ internal fun ChatScreen(vm: ChatStore) {
         )
 
         Column(
-            Modifier.widthIn(max = 670.dp).fillMaxSize().align(Alignment.TopCenter)
-                .safeDrawingPadding().imePadding().padding(horizontal = 16.dp),
+            Modifier.widthIn(max = 700.dp).fillMaxSize().align(Alignment.TopCenter)
+                .safeDrawingPadding().imePadding().padding(horizontal = 20.dp),
         ) {
-            Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 GlassIconButton("≡", "Open chats and settings", palette) { focus.clearFocus(); sidebar = true }
-                Spacer(Modifier.width(9.dp))
+                Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Dæmon.Local", color = palette.text, fontSize = 21.sp, letterSpacing = (-0.8).sp, fontWeight = FontWeight.Bold, lineHeight = 22.sp)
-                    Text("LOCAL MODEL RUNNER", color = palette.muted, fontFamily = Mono, fontSize = 7.5.sp, letterSpacing = 1.35.sp)
+                    Text("Dæmon.Local", color = palette.text, fontSize = 22.sp, letterSpacing = (-0.4).sp, fontWeight = FontWeight.SemiBold, lineHeight = 25.sp)
+                    Text("Private AI on this phone", color = palette.muted, fontSize = 11.5.sp, letterSpacing = .1.sp)
                 }
                 GlassIconButton("＋", "New chat", palette, enabled = !vm.isGenerating && busy == null) {
                     focus.clearFocus(); vm.newChat()
@@ -194,35 +194,38 @@ internal fun ChatScreen(vm: ChatStore) {
             }
 
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(palette.glass)
-                    .border(1.dp, palette.border.copy(alpha = .65f), RoundedCornerShape(18.dp))
+                Modifier.fillMaxWidth().clip(SmallCardShape).background(palette.surface.copy(alpha = .94f))
+                    .border(1.dp, palette.border.copy(alpha = .42f), SmallCardShape)
                     .clickable(role = Role.Button) { focus.clearFocus(); sheet = true }
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(start = 12.dp, end = 10.dp, top = 11.dp, bottom = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(31.dp).background(palette.accent.copy(alpha = .14f), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-                    Mark(Modifier.size(20.dp), palette.accent)
+                Box(Modifier.size(40.dp).background(palette.tint.copy(alpha = .14f), RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+                    Mark(Modifier.size(23.dp), palette.tint)
                 }
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(12.dp))
                 Crossfade(active, modifier = Modifier.weight(1f), animationSpec = tween(220), label = "model status") { selected ->
                     Column {
-                        Text(selected?.label ?: "Set up a model", color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(selected?.label ?: "Choose a model", color = palette.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            if (selected == null) "Import a GGUF to get started" else "GGUF  /  CPU  /  ${shortContext(vm.effectiveContext)} CONTEXT",
-                            color = palette.muted, fontFamily = Mono, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            if (selected == null) "Import a GGUF from this phone" else "GGUF · CPU · ${shortContext(vm.effectiveContext)} context",
+                            color = palette.muted, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.dp),
                         )
                     }
                 }
                 Spacer(Modifier.width(8.dp))
-                Text("Models  ›", color = palette.accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    "Models", color = palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clip(CircleShape).background(palette.raised).padding(horizontal = 12.dp, vertical = 8.dp),
+                )
             }
 
             if (active != null) ContextRail(vm.contextSnapshot, vm.effectiveContext, palette) { focus.clearFocus(); sheet = true }
 
             AnimatedVisibility(busy != null) {
-                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 9.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                     SignalDots(Modifier.size(width = 24.dp, height = 14.dp), palette)
-                    Text(busy ?: "", color = palette.accent, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(busy ?: "", color = palette.tint, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             val problem = vm.error
@@ -242,8 +245,8 @@ internal fun ChatScreen(vm: ChatStore) {
             } else {
                 LazyColumn(
                     Modifier.weight(1f).fillMaxWidth(), state = chatState,
-                    contentPadding = PaddingValues(top = 16.dp, bottom = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    contentPadding = PaddingValues(top = 20.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
                     itemsIndexed(messages, key = { idx, _ -> "${vm.activeId}-$idx" }) { idx, item ->
                         val last = idx == messages.lastIndex
@@ -262,17 +265,16 @@ internal fun ChatScreen(vm: ChatStore) {
                 }
             }
 
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(top = 7.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 PersonaPill(vm.persona, palette) { focus.clearFocus(); personasSheet = true }
                 Spacer(Modifier.width(7.dp))
                 VaultPill(vm.documents.size, palette) { focus.clearFocus(); vaultSheet = true }
                 Spacer(Modifier.weight(1f))
-                if (vm.firstMs != null || vm.speed != null) {
-                    val rate = vm.speed?.let { "$it tok/s" }
-                    val first = vm.firstMs?.let { "${it} ms to first token" }
+                val metric = vm.speed?.let { "$it tok/s" } ?: vm.firstMs?.let { "$it ms to first token" }
+                if (metric != null) {
                     Text(
-                        listOfNotNull(rate, first).joinToString("  ·  "), color = palette.muted, fontFamily = Mono,
-                        fontSize = 8.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp),
+                        metric, color = palette.muted, fontSize = 10.5.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp),
                     )
                 }
             }
@@ -293,9 +295,9 @@ internal fun ChatScreen(vm: ChatStore) {
             )
 
             Text(
-                "NO ACCOUNT   /   NO CLOUD   /   JUST YOUR PHONE", fontSize = 8.sp, letterSpacing = 1.sp,
-                fontFamily = Mono, color = palette.muted,
-                modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 9.dp),
+                "Private by design · no account, no cloud", fontSize = 10.5.sp, letterSpacing = .1.sp,
+                color = palette.muted,
+                modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 9.dp, bottom = 10.dp),
             )
         }
 
@@ -362,10 +364,11 @@ internal fun ChatScreen(vm: ChatStore) {
 private fun ClearChatDialog(palette: Palette, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
+        shape = DialogShape,
         containerColor = palette.surface, titleContentColor = palette.text, textContentColor = palette.muted,
-        title = { Text("Clear this conversation?") },
-        text = { Text("Messages in this chat are removed. Your other chats and imported models stay on the phone.") },
-        confirmButton = { TextButton(onClick = onConfirm, colors = ButtonDefaults.textButtonColors(contentColor = palette.accent)) { Text("Clear chat") } },
+        title = { Text("Clear this conversation?", fontWeight = FontWeight.SemiBold) },
+        text = { Text("Messages in this chat are removed. Your other chats and imported models stay on the phone.", lineHeight = 20.sp) },
+        confirmButton = { TextButton(onClick = onConfirm, colors = ButtonDefaults.textButtonColors(contentColor = palette.accent)) { Text("Clear chat", fontWeight = FontWeight.SemiBold) } },
         dismissButton = { TextButton(onClick = onDismiss, colors = ButtonDefaults.textButtonColors(contentColor = palette.muted)) { Text("Keep it") } },
     )
 }
@@ -385,29 +388,24 @@ internal fun Mark(modifier: Modifier = Modifier, tone: Color = Color.Black) {
 }
 
 @Composable
-internal fun KickerFlag(text: String, palette: Palette, modifier: Modifier = Modifier, accent: Boolean = false, tone: Color = if (accent) palette.accent else palette.muted) {
-    Row(
-        modifier.clip(CircleShape).background(tone.copy(alpha = .10f)).border(1.dp, tone.copy(alpha = .22f), CircleShape)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Box(Modifier.size(5.dp).background(tone, CircleShape))
-        Text(text, color = tone, fontFamily = Mono, fontSize = 9.sp, letterSpacing = 1.1.sp, fontWeight = FontWeight.Medium)
-    }
+internal fun KickerFlag(text: String, palette: Palette, modifier: Modifier = Modifier, accent: Boolean = false, tone: Color = if (accent) palette.tint else palette.muted) {
+    Text(
+        text, color = tone, fontSize = 11.5.sp, letterSpacing = .1.sp, fontWeight = FontWeight.SemiBold,
+        modifier = modifier.clip(CircleShape).background(tone.copy(alpha = .12f)).padding(horizontal = 12.dp, vertical = 6.dp),
+    )
 }
 
 @Composable
 internal fun GlassIconButton(glyph: String, description: String, palette: Palette, enabled: Boolean = true, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(15.dp)
     Box(
-        Modifier.size(42.dp).clip(shape).background(palette.glass).border(1.dp, palette.border.copy(alpha = .65f), shape)
+        Modifier.size(42.dp).clip(CircleShape).background(palette.surface.copy(alpha = .86f))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
         Text(
             glyph, color = if (enabled) palette.text else palette.muted.copy(alpha = .5f),
-            fontSize = if (glyph == "＋") 21.sp else 19.sp, fontWeight = FontWeight.Medium, lineHeight = 23.sp,
+            fontSize = if (glyph == "＋") 22.sp else 19.sp, fontWeight = FontWeight.Medium, lineHeight = 24.sp,
         )
     }
 }
@@ -415,38 +413,38 @@ internal fun GlassIconButton(glyph: String, description: String, palette: Palett
 @Composable
 internal fun ErrorCard(message: String, palette: Palette, onDismiss: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(top = 7.dp).clip(RoundedCornerShape(14.dp))
-            .background(palette.warn.copy(alpha = .12f)).border(1.dp, palette.warn.copy(alpha = .35f), RoundedCornerShape(14.dp))
-            .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        Modifier.fillMaxWidth().padding(top = 8.dp).clip(SmallCardShape)
+            .background(palette.warn.copy(alpha = .11f))
+            .padding(start = 14.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(message, Modifier.weight(1f), color = palette.warn, fontSize = 12.sp, lineHeight = 16.sp)
+        Text(message, Modifier.weight(1f), color = palette.warn, fontSize = 12.5.sp, lineHeight = 17.sp)
         TextButton(onClick = onDismiss, colors = ButtonDefaults.textButtonColors(contentColor = palette.warn)) {
-            Text("Dismiss", fontSize = 11.sp)
+            Text("Dismiss", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }
 
 @Composable
 internal fun ContextRail(snapshot: ContextSnapshot?, capacity: Int, palette: Palette, open: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(top = 2.dp)) {
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button, onClick = open)
-                .padding(horizontal = 5.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val caption = if (snapshot == null) "${shortContext(capacity)} window  ·  no runs yet"
-            else "${snapshot.tokens} / ${snapshot.limit} prompt tokens  ·  ${snapshot.reserve} reserved"
-            Text(caption, color = palette.muted, fontFamily = Mono, fontSize = 9.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (snapshot != null && snapshot.dropped > 0) Text("${snapshot.dropped} skipped", color = palette.warn, fontFamily = Mono, fontSize = 9.sp)
-            else Text("Context ›", color = palette.accent, fontFamily = Mono, fontSize = 9.sp)
+    Column(
+        Modifier.fillMaxWidth().padding(top = 10.dp).clip(SmallCardShape).background(palette.surface.copy(alpha = .72f))
+            .clickable(role = Role.Button, onClick = open).padding(horizontal = 14.dp, vertical = 11.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Context", color = palette.text, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.width(8.dp))
+            val caption = if (snapshot == null) "${shortContext(capacity)} window · waiting for the first message"
+            else "${snapshot.tokens} of ${snapshot.limit} tokens · ${snapshot.reserve} reserved"
+            Text(caption, color = palette.muted, fontSize = 11.5.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (snapshot != null && snapshot.dropped > 0) Text("${snapshot.dropped} skipped", color = palette.warn, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+            else Text("Manage", color = palette.tint, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
         }
         if (snapshot != null) {
             val usage = (snapshot.tokens.toFloat() / snapshot.limit.coerceAtLeast(1)).coerceIn(0f, 1f)
-            Row(Modifier.fillMaxWidth().padding(horizontal = 5.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                repeat(22) { i ->
-                    Box(Modifier.weight(1f).height(2.dp).background(if ((i + 1) / 22f <= usage) palette.accent else palette.border.copy(alpha = .65f), CircleShape))
-                }
+            Spacer(Modifier.height(8.dp))
+            Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(palette.raised)) {
+                if (usage > 0f) Box(Modifier.fillMaxWidth(usage).fillMaxHeight().clip(CircleShape).background(palette.tint))
             }
         }
     }
@@ -455,35 +453,37 @@ internal fun ContextRail(snapshot: ContextSnapshot?, capacity: Int, palette: Pal
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FirstRun(ready: Boolean, free: Boolean, plan: SetupPlan, onSetup: () -> Unit, onPick: (String) -> Unit, palette: Palette) {
-    Column(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 34.dp, bottom = 14.dp), horizontalAlignment = Alignment.Start) {
-        KickerFlag(if (ready) "LOCAL SESSION / READY" else "LOCAL SESSION / 00", palette, accent = true)
-        Spacer(Modifier.height(12.dp))
+    Column(Modifier.fillMaxWidth().padding(start = 2.dp, end = 2.dp, top = 26.dp, bottom = 18.dp), horizontalAlignment = Alignment.Start) {
+        KickerFlag(if (ready) "Ready to chat" else "A private space on your phone", palette)
+        Spacer(Modifier.height(14.dp))
         Text(
-            if (ready) "Your move." else "No signal.\nStill thinking.", color = palette.text, fontSize = 38.sp,
-            fontWeight = FontWeight.SemiBold, lineHeight = 39.sp, letterSpacing = (-1.7).sp,
+            if (ready) "What’s on your mind?" else "Chat privately,\nright on your phone.",
+            color = palette.text, fontFamily = Serif, fontSize = 36.sp, fontWeight = FontWeight.Normal,
+            lineHeight = 41.sp, letterSpacing = (-0.5).sp,
         )
         Spacer(Modifier.height(10.dp))
         Text(
-            if (ready) "The model is loaded on this device. Nothing you type leaves your phone."
-            else "Load a GGUF. The conversation stays here — even in airplane mode.",
-            color = palette.muted, fontSize = 13.5.sp, lineHeight = 20.sp,
+            if (ready) "Your model is loaded and ready. Nothing you type leaves this phone."
+            else "Add a GGUF model and start a conversation that stays entirely on this device.",
+            color = palette.muted, fontSize = 14.5.sp, lineHeight = 21.sp,
         )
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(20.dp))
         if (!ready) {
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(palette.glass)
-                    .border(1.dp, palette.border.copy(alpha = .65f), RoundedCornerShape(18.dp))
+                Modifier.fillMaxWidth().clip(CardShape).background(palette.accent)
                     .clickable(enabled = free, role = Role.Button, onClick = onSetup)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                    .padding(start = 18.dp, end = 14.dp, top = 16.dp, bottom = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("Set up a model", color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    Text("Import a GGUF from this phone", color = palette.muted, fontSize = 11.5.sp)
+                    Text("Set up a model", color = palette.onAccent, fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Import a GGUF from this phone", color = palette.onAccent.copy(alpha = .72f), fontSize = 12.5.sp, modifier = Modifier.padding(top = 2.dp))
                 }
-                Text("↗", color = palette.accent, fontSize = 20.sp, fontWeight = FontWeight.Medium)
+                Box(Modifier.size(38.dp).clip(CircleShape).background(palette.onAccent.copy(alpha = .14f)), contentAlignment = Alignment.Center) {
+                    Text("→", color = palette.onAccent, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+                }
             }
-            Spacer(Modifier.height(9.dp))
+            Spacer(Modifier.height(11.dp))
             val rec = plan.recommended
             if (plan.canRunModels && rec != null) {
                 val v = rec.verification
@@ -493,24 +493,24 @@ private fun FirstRun(ready: Boolean, free: Boolean, plan: SetupPlan, onSetup: ()
                     else append(" · not yet verified")
                 }
                 Text(
-                    detail, color = palette.accent, fontFamily = Mono, fontSize = 9.sp, lineHeight = 13.sp,
-                    letterSpacing = .2.sp, modifier = Modifier.padding(start = 2.dp, bottom = 9.dp),
+                    detail, color = palette.tint, fontSize = 11.5.sp, lineHeight = 16.sp,
+                    modifier = Modifier.padding(start = 4.dp, bottom = 10.dp, end = 4.dp),
                 )
             } else {
                 Text(
-                    plan.warnings.firstOrNull() ?: plan.summary, color = palette.warn, fontSize = 11.sp, lineHeight = 16.sp,
-                    modifier = Modifier.padding(start = 2.dp, bottom = 9.dp, end = 8.dp),
+                    plan.warnings.firstOrNull() ?: plan.summary, color = palette.warn, fontSize = 12.sp, lineHeight = 17.sp,
+                    modifier = Modifier.padding(start = 4.dp, bottom = 10.dp, end = 4.dp),
                 )
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(Modifier.size(6.dp).background(palette.accent, CircleShape))
-                Text("No internet permission  ·  no account  ·  works without a model: notes, history, export", color = palette.muted, fontFamily = Mono, fontSize = 8.5.sp, letterSpacing = .2.sp)
+            Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Box(Modifier.size(5.dp).background(palette.tint, CircleShape))
+                Text("No internet permission · no account · notes and export work offline", color = palette.muted, fontSize = 10.5.sp, lineHeight = 15.sp, modifier = Modifier.weight(1f))
             }
         } else {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SuggestionPill("Explain an idea", palette) { onPick("Explain how a plane stays in the air in two sentences.") }
-                SuggestionPill("Make a checklist", palette) { onPick("Make a short checklist for packing for a weekend trip.") }
-                SuggestionPill("Plan my morning", palette) { onPick("Plan a focused two-hour morning routine with three concrete steps.") }
+                SuggestionPill("Explain an idea simply", palette) { onPick("Explain how a plane stays in the air in two sentences.") }
+                SuggestionPill("Make a travel checklist", palette) { onPick("Make a short checklist for packing for a weekend trip.") }
+                SuggestionPill("Plan a calm morning", palette) { onPick("Plan a focused two-hour morning routine with three concrete steps.") }
             }
         }
     }
@@ -519,23 +519,22 @@ private fun FirstRun(ready: Boolean, free: Boolean, plan: SetupPlan, onSetup: ()
 @Composable
 private fun SuggestionPill(label: String, palette: Palette, onClick: () -> Unit) {
     Text(
-        label, color = palette.text, fontSize = 12.sp, fontWeight = FontWeight.Medium,
-        modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(palette.glass)
-            .border(1.dp, palette.border.copy(alpha = .65f), RoundedCornerShape(14.dp))
-            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 13.dp, vertical = 9.dp),
+        label, color = palette.text, fontSize = 12.5.sp, fontWeight = FontWeight.Medium,
+        modifier = Modifier.clip(CircleShape).background(palette.surface.copy(alpha = .86f))
+            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 15.dp, vertical = 10.dp),
     )
 }
 
 @Composable
 private fun PersonaPill(persona: Persona, palette: Palette, onClick: () -> Unit) {
     Row(
-        Modifier.clip(CircleShape).background(palette.glass).border(1.dp, palette.border.copy(alpha = .6f), CircleShape)
-            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 10.dp, vertical = 6.dp),
+        Modifier.clip(CircleShape).background(palette.surface.copy(alpha = .86f))
+            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text("✦", color = palette.accent, fontSize = 10.sp)
-        Text(persona.name, color = palette.text, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
-        Text(String.format(Locale.US, "TEMP %.2f", persona.temperature), color = palette.muted, fontFamily = Mono, fontSize = 8.5.sp, letterSpacing = .4.sp)
+        Text("✦", color = palette.tint, fontSize = 10.sp)
+        Text(persona.name, color = palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Text(String.format(Locale.US, "%.2f", persona.temperature), color = palette.muted, fontSize = 10.5.sp)
     }
 }
 
@@ -553,38 +552,23 @@ private fun Composer(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val lift by animateFloatAsState(
-        if (focused) 1f else 0f, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow), label = "composer focus",
-    )
-    val shape = RoundedCornerShape(26.dp)
-    val actionBg: Brush = if (actionEnabled) Brush.linearGradient(listOf(palette.accent, palette.accentAlt)) else SolidColor(palette.raised)
+    val shape = RoundedCornerShape(28.dp)
     Box(
-        Modifier.fillMaxWidth().padding(top = 2.dp).graphicsLayer {
-            translationY = -3.dp.toPx() * lift
-            scaleX = 1f + .012f * lift
-            scaleY = 1f + .012f * lift
-        }.shadow(elevation = 14.dp * lift, shape = shape, clip = false)
-            .clip(shape).background(palette.glass)
-            .border(
-                1.dp,
-                Brush.linearGradient(
-                    listOf(
-                        palette.accent.copy(alpha = .55f + .3f * lift), palette.border.copy(alpha = .55f),
-                        palette.accentAlt.copy(alpha = .45f + .3f * lift),
-                    ),
-                ),
-                shape,
-            ).padding(6.dp),
+        Modifier.fillMaxWidth().padding(top = 2.dp)
+            .shadow(elevation = if (focused) 10.dp else 2.dp, shape = shape, clip = false)
+            .clip(shape).background(palette.surface)
+            .border(1.dp, if (focused) palette.tint.copy(alpha = .5f) else palette.border.copy(alpha = .42f), shape)
+            .padding(6.dp),
     ) {
         Row(verticalAlignment = Alignment.Bottom) {
             TextField(
                 draft, onDraft, Modifier.weight(1f), minLines = 1, maxLines = 5, enabled = textEnabled,
-                placeholder = { Text(placeholder, fontSize = 14.sp, color = palette.muted) },
-                textStyle = LocalTextStyle.current.copy(fontSize = 14.sp, color = palette.text, lineHeight = 20.sp),
+                placeholder = { Text(placeholder, fontSize = 15.sp, color = palette.muted) },
+                textStyle = LocalTextStyle.current.copy(fontSize = 15.sp, color = palette.text, lineHeight = 21.sp),
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent, disabledContainerColor = Color.Transparent,
                     focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent,
-                    cursorColor = palette.accent, focusedTextColor = palette.text, unfocusedTextColor = palette.text, disabledTextColor = palette.text,
+                    cursorColor = palette.tint, focusedTextColor = palette.text, unfocusedTextColor = palette.text, disabledTextColor = palette.text,
                     focusedPlaceholderColor = palette.muted, unfocusedPlaceholderColor = palette.muted, disabledPlaceholderColor = palette.muted,
                 ),
                 interactionSource = interaction,
@@ -592,14 +576,15 @@ private fun Composer(
                 keyboardActions = KeyboardActions(onSend = { if (actionEnabled && !generating) onAction() }),
             )
             Box(
-                Modifier.padding(bottom = 4.dp, end = 2.dp).size(46.dp).clip(RoundedCornerShape(17.dp))
-                    .background(actionBg).clickable(enabled = actionEnabled, role = Role.Button, onClick = onAction)
+                Modifier.padding(bottom = 3.dp, end = 2.dp).size(48.dp).clip(CircleShape)
+                    .background(if (actionEnabled) palette.accent else palette.raised)
+                    .clickable(enabled = actionEnabled, role = Role.Button, onClick = onAction)
                     .semantics { contentDescription = actionLabel },
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     if (generating) "■" else "↑", color = if (actionEnabled) palette.onAccent else palette.muted,
-                    fontSize = if (generating) 15.sp else 22.sp, fontWeight = FontWeight.Bold, lineHeight = 24.sp,
+                    fontSize = if (generating) 15.sp else 23.sp, fontWeight = FontWeight.SemiBold, lineHeight = 25.sp,
                 )
             }
         }
@@ -611,15 +596,12 @@ private fun ReasoningHeader(
     open: Boolean, thinking: Boolean, label: String, chars: Int, palette: Palette, onClick: () -> Unit,
 ) {
     Row(
-        Modifier.clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button, onClick = onClick).padding(vertical = 4.dp, horizontal = 2.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onClick).padding(vertical = 6.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
-        Box(
-            Modifier.size(7.dp).rotate(45f).border(1.dp, palette.accent, RoundedCornerShape(1.dp))
-                .background(if (open || thinking) palette.accent else Color.Transparent),
-        )
-        Text(label, color = palette.accent, fontFamily = Mono, fontSize = 10.sp, letterSpacing = .6.sp)
-        if (chars > 0) Text("$chars chars", color = palette.muted, fontFamily = Mono, fontSize = 9.sp)
+        Text(if (open) "⌄" else "›", color = palette.tint, fontSize = 15.sp, fontWeight = FontWeight.Medium, lineHeight = 15.sp)
+        Text(label, color = palette.tint, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+        if (chars > 0) Text("$chars chars", color = palette.muted, fontSize = 11.sp)
     }
 }
 
@@ -637,19 +619,21 @@ internal fun Message(entry: Entry, streaming: Boolean, palette: Palette, onCopy:
     LaunchedEffect(copied) { if (copied) { delay(1400); copied = false } }
 
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (user) Alignment.End else Alignment.Start) {
-        Row(Modifier.padding(start = 4.dp, end = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            if (!user) Box(Modifier.size(6.dp).background(if (streaming) palette.accent else palette.accent.copy(alpha = .55f), CircleShape))
-            Text(if (user) "YOU" else "DÆMON.LOCAL", fontFamily = Mono, fontSize = 9.sp, letterSpacing = .9.sp, color = if (user) palette.muted else palette.accent)
+        Row(Modifier.padding(start = 6.dp, end = 6.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            if (!user) Box(Modifier.size(6.dp).background(palette.tint, CircleShape))
+            Text(
+                if (user) "You" else "Dæmon", fontSize = 11.5.sp, fontWeight = FontWeight.Medium,
+                letterSpacing = .1.sp, color = if (user) palette.muted else palette.tint,
+            )
             if (streaming) SignalDots(Modifier.size(width = 21.dp, height = 10.dp), palette)
         }
         if (user) {
-            val shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp)
-            Column(Modifier.widthIn(max = 560.dp).clip(shape).background(palette.raised).border(1.dp, palette.border.copy(alpha = .55f), shape).padding(horizontal = 14.dp, vertical = 11.dp)) {
-                Text(entry.text, color = palette.text, fontSize = 14.sp, lineHeight = 22.sp)
+            val shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 22.dp, bottomEnd = 8.dp)
+            Column(Modifier.widthIn(max = 560.dp).clip(shape).background(palette.raised).padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Text(entry.text, color = palette.text, fontSize = 15.sp, lineHeight = 22.sp)
             }
         } else {
-            val shape = RoundedCornerShape(topStart = 6.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 20.dp)
-            Column(Modifier.fillMaxWidth().clip(shape).background(palette.glass).border(1.dp, palette.border.copy(alpha = .55f), shape).padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp)) {
                 if (reason != null) {
                     val label = when {
                         open -> "Hide thinking"
@@ -662,10 +646,10 @@ internal fun Message(entry: Entry, streaming: Boolean, palette: Palette, onCopy:
                     }
                     if (thinking && !open && reason.isNotBlank()) {
                         val preview = reason.trim().lines().lastOrNull { it.isNotBlank() } ?: reason
-                        Row(Modifier.padding(top = 2.dp, bottom = 6.dp).height(IntrinsicSize.Min)) {
-                            Box(Modifier.width(2.dp).fillMaxHeight().background(Brush.verticalGradient(listOf(palette.accent, palette.accent.copy(alpha = .12f))), RoundedCornerShape(1.dp)))
-                            Spacer(Modifier.width(9.dp))
-                            Text(preview.takeLast(200), color = palette.muted, fontSize = 12.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Row(Modifier.padding(top = 3.dp, bottom = 8.dp).height(IntrinsicSize.Min)) {
+                            Box(Modifier.width(3.dp).fillMaxHeight().background(palette.tint.copy(alpha = .55f), CircleShape))
+                            Spacer(Modifier.width(10.dp))
+                            Text(preview.takeLast(200), color = palette.muted, fontSize = 12.5.sp, lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     AnimatedVisibility(
@@ -673,10 +657,10 @@ internal fun Message(entry: Entry, streaming: Boolean, palette: Palette, onCopy:
                         enter = fadeIn(tween(160)) + expandVertically(tween(240)),
                         exit = fadeOut(tween(120)) + shrinkVertically(tween(200)),
                     ) {
-                        Row(Modifier.padding(bottom = 9.dp).height(IntrinsicSize.Min)) {
-                            Box(Modifier.width(2.dp).fillMaxHeight().background(Brush.verticalGradient(listOf(palette.accent.copy(alpha = .8f), palette.accentAlt.copy(alpha = .25f))), RoundedCornerShape(1.dp)))
-                            Spacer(Modifier.width(9.dp))
-                            Text(reason, color = palette.muted, fontSize = 12.5.sp, lineHeight = 18.sp)
+                        Row(Modifier.padding(bottom = 10.dp).height(IntrinsicSize.Min)) {
+                            Box(Modifier.width(3.dp).fillMaxHeight().background(palette.tint.copy(alpha = .4f), CircleShape))
+                            Spacer(Modifier.width(10.dp))
+                            Text(reason, color = palette.muted, fontSize = 13.sp, lineHeight = 19.sp)
                         }
                     }
                 }
@@ -684,18 +668,18 @@ internal fun Message(entry: Entry, streaming: Boolean, palette: Palette, onCopy:
                 if (answer.isNotBlank()) MarkdownView(answer, palette)
                 if (!user && entry.citations.isNotEmpty() && !streaming) CitationSources(entry, palette)
                 if (streaming && answer.isBlank() && reason == null) {
-                    Text("Thinking on your device…", color = palette.muted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+                    Text("Thinking on your device…", color = palette.muted, fontSize = 13.5.sp, modifier = Modifier.padding(top = 4.dp))
                 }
                 if (streaming) {
-                    Text("▍", color = palette.accent, fontSize = 13.sp, lineHeight = 13.sp, modifier = Modifier.padding(top = 3.dp))
+                    Text("▍", color = palette.tint, fontSize = 14.sp, lineHeight = 14.sp, modifier = Modifier.padding(top = 3.dp))
                 }
                 if (!streaming && reason != null && answer.isBlank()) {
-                    Text("No final answer before generation stopped.", color = palette.muted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+                    Text("No final answer before generation stopped.", color = palette.muted, fontSize = 13.5.sp, modifier = Modifier.padding(top = 4.dp))
                 }
             }
         }
         if (!user && !streaming) {
-            Row(Modifier.padding(top = 2.dp, start = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(top = 10.dp, start = 0.dp), verticalAlignment = Alignment.CenterVertically) {
                 ActionChip(if (copied) "Copied" else "Copy", palette) {
                     onCopy(ChatExport.answerWithSources(entry)); copied = true
                 }
@@ -711,8 +695,9 @@ internal fun Message(entry: Entry, streaming: Boolean, palette: Palette, onCopy:
 @Composable
 private fun ActionChip(label: String, palette: Palette, onClick: () -> Unit) {
     Text(
-        label, color = palette.muted, fontFamily = Mono, fontSize = 10.sp, letterSpacing = .3.sp,
-        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 8.dp, vertical = 6.dp),
+        label, color = palette.text.copy(alpha = .82f), fontSize = 11.5.sp, fontWeight = FontWeight.Medium,
+        modifier = Modifier.padding(end = 6.dp).clip(CircleShape).background(palette.surface.copy(alpha = .82f))
+            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp, vertical = 7.dp),
     )
 }
 
@@ -740,7 +725,7 @@ internal fun inlineMarkdown(raw: String, palette: Palette): AnnotatedString {
             raw.startsWith("`", i) -> {
                 val end = raw.indexOf('`', i + 1)
                 if (end > i + 1) {
-                    out.pushStyle(SpanStyle(fontFamily = Mono, background = palette.code, color = palette.accent))
+                    out.pushStyle(SpanStyle(fontFamily = Mono, background = palette.raised, color = palette.accentAlt))
                     out.append(" " + raw.substring(i + 1, end) + " "); out.pop(); i = end + 1
                 } else { out.append(raw[i]); i++ }
             }
@@ -773,36 +758,35 @@ internal fun inlineMarkdown(raw: String, palette: Palette): AnnotatedString {
 @Composable
 internal fun MarkdownView(source: String, palette: Palette) {
     val blocks = remember(source) { Markdown.parse(source) }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
         for (block in blocks) {
             when (block) {
-                is MdBlock.Paragraph -> Text(inlineMarkdown(block.text, palette), color = palette.text, fontSize = 14.sp, lineHeight = 22.sp)
+                is MdBlock.Paragraph -> Text(inlineMarkdown(block.text, palette), color = palette.text, fontSize = 15.sp, lineHeight = 23.sp)
                 is MdBlock.Heading -> Text(
                     inlineMarkdown(block.text, palette), color = palette.text,
-                    fontSize = when (block.level) { 1 -> 19.sp; 2 -> 17.sp; 3 -> 15.sp; else -> 14.sp },
-                    fontWeight = FontWeight.Bold, lineHeight = 24.sp,
+                    fontSize = when (block.level) { 1 -> 21.sp; 2 -> 18.sp; 3 -> 16.sp; else -> 15.sp },
+                    fontWeight = FontWeight.SemiBold, lineHeight = 28.sp, letterSpacing = (-0.2).sp,
                 )
                 is MdBlock.Code -> Box(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(palette.code)
-                        .border(1.dp, palette.border.copy(alpha = .6f), RoundedCornerShape(12.dp))
-                        .horizontalScroll(rememberScrollState()).padding(12.dp),
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(palette.code)
+                        .horizontalScroll(rememberScrollState()).padding(14.dp),
                 ) {
-                    Text(block.code, fontFamily = Mono, fontSize = 12.sp, lineHeight = 18.sp, color = palette.text, softWrap = false)
+                    Text(block.code, fontFamily = Mono, fontSize = 12.5.sp, lineHeight = 19.sp, color = palette.text, softWrap = false)
                 }
-                is MdBlock.ListBlock -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                is MdBlock.ListBlock -> Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     block.items.forEachIndexed { idx, item ->
                         Row {
-                            Text(if (block.ordered) "${idx + 1}." else "•", color = palette.accent, fontSize = 13.sp, modifier = Modifier.width(22.dp))
-                            Text(inlineMarkdown(item, palette), color = palette.text, fontSize = 14.sp, lineHeight = 21.sp)
+                            Text(if (block.ordered) "${idx + 1}." else "•", color = palette.tint, fontSize = 14.sp, modifier = Modifier.width(24.dp))
+                            Text(inlineMarkdown(item, palette), color = palette.text, fontSize = 15.sp, lineHeight = 22.sp)
                         }
                     }
                 }
                 is MdBlock.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
-                    Box(Modifier.width(2.dp).fillMaxHeight().background(palette.accent.copy(alpha = .6f), RoundedCornerShape(1.dp)))
-                    Spacer(Modifier.width(9.dp))
-                    Text(inlineMarkdown(block.text, palette), color = palette.muted, fontSize = 13.5.sp, lineHeight = 20.sp)
+                    Box(Modifier.width(3.dp).fillMaxHeight().background(palette.tint.copy(alpha = .55f), CircleShape))
+                    Spacer(Modifier.width(11.dp))
+                    Text(inlineMarkdown(block.text, palette), color = palette.muted, fontSize = 14.sp, lineHeight = 21.sp)
                 }
-                MdBlock.Rule -> HorizontalDivider(color = palette.border.copy(alpha = .6f))
+                MdBlock.Rule -> HorizontalDivider(color = palette.border.copy(alpha = .5f))
             }
         }
     }

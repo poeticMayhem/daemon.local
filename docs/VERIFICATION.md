@@ -1,5 +1,15 @@
 # Build and smoke verification
 
+## 0.6.0 (Blorple-inspired visual redesign)
+
+- **Build:** Gradle 8.9 / AGP 8.7.3 / Kotlin 2.0.21 / JDK 17 built `app/build/outputs/apk/debug/app-debug.apk` (versionName `0.6.0`, versionCode 8, 16,558,157 bytes, SHA-256 `109fb186e864e1e0f24b19c5860347ae2cf1d44190f59051d601141ad73cfda0`). `apksigner verify --verbose` reports **Verifies** with APK Signature Scheme v2 (debug key, not a distribution key); `zipalign -c -P 16 4` reports OK.
+- **Unit tests:** `:app:assembleDebug :app:testDebugUnitTest` completed **BUILD SUCCESSFUL**; all 55 JVM tests pass with 0 failures/errors/skips (`ChatRulesTest` 9, `MarkdownTest` 6, `PersonaTest` 3, `SetupTest` 18, `GgufTest` 10, `VaultTest` 9). No Kotlin warnings were emitted on the final build.
+- **Manifest:** `aapt2 dump badging` / `permissions` show package `app.offllm` versionName `0.6.0`, versionCode 8, minSdk 26, targetSdk 35, and only AndroidX's `app.offllm.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`; there is no `INTERNET` or storage permission.
+- **What changed:** Light and dark palettes, typography, shape tokens, chat surfaces, composer, onboarding, motion scene, vault, sidebar, Models, Notes, Personas, About, and Settings were restyled; fresh-install/reset default theme is now Light (`AppTheme.BITMAP`). Version is now `0.6.0`.
+- **Previews:** Illustrative 2x PNG renders and a 3x2 gallery are in `docs/redesign-v0.6.0/` and served from `/sdcard/Download/daemon-preview/index.html`; they are generated mockups and not live device screenshots.
+- **Not yet verified on the iQOO Neo 6:** on-device install and launch, real fonts/line wrapping and clipping, touch targets and TalkBack reading order across the restyled chat/sheets/onboarding, light/dark contrast in sunlight, soft-keyboard overlap at large font scales, and the earlier vault/citation/catalog/generation checks in `docs/DEVICE_TEST.md`. Built inside the phone's app sandbox, which cannot observe the screen or grant install permission; the APK is copied to `/sdcard/Download/daemon-local-0.6.0.apk`.
+- **Git:** Committed on `main` as the v0.6.0 redesign release.
+
 ## 0.5.1 (private vault + cited local retrieval; milestone v0.5b)
 
 - **Build:** Gradle 8.9 / AGP 8.7.3 / Kotlin 2.0.21 / JDK 17 built `app/build/outputs/apk/debug/app-debug.apk` (versionName `0.5.1`, versionCode 7, 17,080,120 bytes, SHA-256 `0502ed7862386c14ed9969a1784ed597567c8d0148bb1c7ea5ec9637c8d5eb9f`). `apksigner verify --verbose --print-certs` reports **Verifies** with APK Signature Scheme v2 (debug key, not a distribution key); `zipalign -c -P 16 4` reports OK.

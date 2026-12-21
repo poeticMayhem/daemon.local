@@ -91,46 +91,46 @@ internal fun SidebarPanel(
         .sortedWith(compareByDescending<Chat> { it.pinned }.thenByDescending { it.updatedAt })
 
     Row(Modifier.fillMaxHeight().width(width).background(palette.surface)) {
-        Column(Modifier.weight(1f).fillMaxHeight().safeDrawingPadding().padding(horizontal = 14.dp)) {
-            Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).fillMaxHeight().safeDrawingPadding().padding(horizontal = 16.dp)) {
+            Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Dæmon.Local", color = palette.text, fontSize = 20.sp, letterSpacing = (-0.8).sp, fontWeight = FontWeight.Bold, lineHeight = 22.sp)
+                    Text("Dæmon.Local", color = palette.text, fontSize = 22.sp, letterSpacing = (-0.4).sp, fontWeight = FontWeight.SemiBold, lineHeight = 25.sp)
                     Text(
-                        "CHATS  /  ${vm.chats.size} ON THIS PHONE", color = palette.muted, fontFamily = Mono,
-                        fontSize = 8.sp, letterSpacing = 1.15.sp,
+                        "Chats · ${vm.chats.size} on this phone", color = palette.muted,
+                        fontSize = 11.5.sp, modifier = Modifier.padding(top = 1.dp),
                     )
                 }
                 GlassIconButton("×", "Close chats", palette, onClick = onClose)
             }
 
             Row(
-                Modifier.fillMaxWidth().alpha(if (locked) .45f else 1f).clip(RoundedCornerShape(16.dp))
-                    .background(Brush.horizontalGradient(listOf(palette.accent, palette.accentAlt)))
+                Modifier.fillMaxWidth().alpha(if (locked) .45f else 1f).clip(CardShape)
+                    .background(palette.accent)
                     .clickable(enabled = !locked, role = Role.Button) { vm.newChat(); onClose() }
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("＋", color = palette.onAccent, fontSize = 16.sp, fontWeight = FontWeight.Bold, lineHeight = 18.sp)
-                Spacer(Modifier.width(8.dp))
-                Text("New chat", color = palette.onAccent, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                Text("⌘ NEW", color = palette.onAccent.copy(alpha = .65f), fontFamily = Mono, fontSize = 8.sp, letterSpacing = .8.sp)
+                Text("＋", color = palette.onAccent, fontSize = 18.sp, fontWeight = FontWeight.Medium, lineHeight = 20.sp)
+                Spacer(Modifier.width(10.dp))
+                Text("New chat", color = palette.onAccent, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text("→", color = palette.onAccent, fontSize = 18.sp, fontWeight = FontWeight.Medium)
             }
 
             Row(
-                Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(14.dp)).background(palette.bg)
-                    .border(1.dp, palette.border.copy(alpha = .6f), RoundedCornerShape(14.dp)).padding(start = 11.dp, end = 4.dp),
+                Modifier.fillMaxWidth().padding(top = 12.dp).clip(CircleShape).background(palette.raised.copy(alpha = .65f))
+                    .padding(start = 14.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("⌕", color = palette.muted, fontSize = 15.sp)
                 BasicTextField(
                     value = query,
                     onValueChange = { query = it.take(80) },
-                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 11.dp),
+                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 12.dp),
                     singleLine = true,
-                    textStyle = TextStyle(color = palette.text, fontSize = 13.sp),
-                    cursorBrush = SolidColor(palette.accent),
+                    textStyle = TextStyle(color = palette.text, fontSize = 14.sp),
+                    cursorBrush = SolidColor(palette.tint),
                     decorationBox = { inner ->
-                        if (query.isEmpty()) Text("Search chats", color = palette.muted, fontSize = 13.sp)
+                        if (query.isEmpty()) Text("Search chats", color = palette.muted, fontSize = 13.5.sp)
                         inner()
                     },
                 )
@@ -138,12 +138,12 @@ internal fun SidebarPanel(
                     Text(
                         "×", color = palette.muted, fontSize = 16.sp,
                         modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) { query = "" }
-                            .semantics { contentDescription = "Clear search" }.padding(horizontal = 8.dp, vertical = 5.dp),
+                            .semantics { contentDescription = "Clear search" }.padding(horizontal = 9.dp, vertical = 6.dp),
                     )
                 }
             }
 
-            Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterPill("All  ${vm.chats.size}", !pinnedOnly, palette) { pinnedOnly = false }
                 FilterPill("Pinned  $pinnedCount", pinnedOnly, palette) { pinnedOnly = true }
             }
@@ -162,7 +162,7 @@ internal fun SidebarPanel(
                                 else -> "No chats or notes match that search."
                             },
                             color = palette.muted, fontSize = 12.5.sp, lineHeight = 18.sp,
-                            modifier = Modifier.padding(top = 16.dp, start = 4.dp, end = 4.dp),
+                            modifier = Modifier.padding(top = 18.dp, start = 4.dp, end = 4.dp),
                         )
                     }
                 }
@@ -182,8 +182,8 @@ internal fun SidebarPanel(
                 if (noteHits.isNotEmpty()) {
                     item(key = "notes-label") {
                         Text(
-                            "NOTES  /  ${noteHits.size} MATCH${if (noteHits.size == 1) "" else "ES"}", color = palette.muted, fontFamily = Mono,
-                            fontSize = 8.sp, letterSpacing = 1.1.sp, modifier = Modifier.padding(top = 8.dp, start = 4.dp),
+                            "Notes · ${noteHits.size} match${if (noteHits.size == 1) "" else "es"}", color = palette.muted,
+                            fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 10.dp, start = 4.dp),
                         )
                     }
                     items(noteHits, key = { "note-" + it.id }) { note ->
@@ -195,24 +195,23 @@ internal fun SidebarPanel(
             val lastDeleted = undone
             if (lastDeleted != null) {
                 Row(
-                    Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(RoundedCornerShape(12.dp)).background(palette.raised)
-                        .border(1.dp, palette.border.copy(alpha = .5f), RoundedCornerShape(12.dp))
-                        .padding(start = 11.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                    Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(SmallCardShape).background(palette.raised)
+                        .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Chat deleted", color = palette.muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                    Text("Chat deleted", color = palette.muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
                     Text(
-                        "UNDO", color = palette.accent, fontFamily = Mono, fontSize = 9.sp, letterSpacing = .8.sp,
-                        fontWeight = FontWeight.Bold,
+                        "Undo", color = palette.tint, fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) {
                             vm.restoreChat(lastDeleted); undone = null
-                        }.padding(horizontal = 9.dp, vertical = 5.dp).semantics { contentDescription = "Undo delete chat" },
+                        }.padding(horizontal = 10.dp, vertical = 6.dp).semantics { contentDescription = "Undo delete chat" },
                     )
                 }
             }
 
             HorizontalDivider(color = palette.border.copy(alpha = .5f))
-            Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Column(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     SidebarTile("Models", "device & GGUF", palette, Modifier.weight(1f), onClick = onModels)
                     SidebarTile("Personas", vm.persona.name, palette, Modifier.weight(1f), onClick = onPersonas)
@@ -236,7 +235,7 @@ internal fun SidebarPanel(
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     SidebarTile("Settings", "privacy & data", palette, Modifier.weight(1f), onClick = onSettings)
-                    SidebarTile("Theme", if (palette.light) "Bitmap Light" else "Ocean Dark", palette, Modifier.weight(1f)) { vm.toggleTheme() }
+                    SidebarTile("Theme", if (palette.light) "Light" else "Dark", palette, Modifier.weight(1f)) { vm.toggleTheme() }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     SidebarTile("Replay intro", "5 acts", palette, Modifier.weight(1f), enabled = !locked, onClick = onReplay)
@@ -257,6 +256,7 @@ internal fun SidebarPanel(
     if (doomed != null) {
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
+            shape = DialogShape,
             containerColor = palette.surface, titleContentColor = palette.text, textContentColor = palette.muted,
             title = { Text("Delete this chat?") },
             text = { Text("“${doomed.title}” and its messages are removed from this phone. Imported models stay.") },
@@ -279,6 +279,7 @@ internal fun SidebarPanel(
     if (renameTarget != null) {
         AlertDialog(
             onDismissRequest = { renaming = null },
+            shape = DialogShape,
             containerColor = palette.surface, titleContentColor = palette.text, textContentColor = palette.muted,
             title = { Text("Rename chat") },
             text = {
@@ -287,11 +288,11 @@ internal fun SidebarPanel(
                     placeholder = { Text("Chat title", color = palette.muted, fontSize = 13.sp) },
                     modifier = Modifier.fillMaxWidth(),
                     textStyle = TextStyle(color = palette.text, fontSize = 13.5.sp, lineHeight = 19.sp),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = SmallCardShape,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = palette.accent.copy(alpha = .7f), unfocusedBorderColor = palette.border.copy(alpha = .65f),
-                        cursorColor = palette.accent, focusedContainerColor = palette.bg.copy(alpha = .5f),
-                        unfocusedContainerColor = palette.bg.copy(alpha = .5f),
+                        focusedBorderColor = palette.tint.copy(alpha = .65f), unfocusedBorderColor = palette.border.copy(alpha = .5f),
+                        cursorColor = palette.tint, focusedContainerColor = palette.raised.copy(alpha = .5f),
+                        unfocusedContainerColor = palette.raised.copy(alpha = .4f),
                     ),
                 )
             },
@@ -310,6 +311,7 @@ internal fun SidebarPanel(
     if (confirmClear) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
+            shape = DialogShape,
             containerColor = palette.surface, titleContentColor = palette.text, textContentColor = palette.muted,
             title = { Text("Clear this chat?") },
             text = { Text("Messages in the open chat are removed. Your other chats and imported models stay on the phone.") },
@@ -329,12 +331,11 @@ internal fun SidebarPanel(
 @Composable
 private fun FilterPill(label: String, selected: Boolean, palette: Palette, onClick: () -> Unit) {
     Text(
-        label, color = if (selected) palette.text else palette.muted, fontSize = 11.5.sp,
-        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+        label, color = if (selected) palette.onAccent else palette.muted, fontSize = 12.sp,
+        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
         modifier = Modifier.clip(CircleShape)
-            .background(if (selected) palette.accent.copy(alpha = .15f) else Color.Transparent)
-            .border(1.dp, if (selected) palette.accent.copy(alpha = .5f) else palette.border.copy(alpha = .55f), CircleShape)
-            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp),
+            .background(if (selected) palette.tint else palette.raised.copy(alpha = .6f))
+            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
     )
 }
 
@@ -350,38 +351,37 @@ private fun ChatRow(
     onRename: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(15.dp)
+    val shape = SmallCardShape
     val snippet = remember(chat.messages) { ChatRules.snippet(chat.messages) }
     Row(
         Modifier.fillMaxWidth().clip(shape)
-            .background(if (active) palette.accent.copy(alpha = .11f) else Color.Transparent)
-            .border(1.dp, if (active) palette.accent.copy(alpha = .45f) else Color.Transparent, shape),
+            .background(if (active) palette.raised else Color.Transparent),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(
             Modifier.weight(1f).clickable(enabled = !locked || active, role = Role.Button, onClick = onOpen)
-                .padding(start = 12.dp, top = 9.dp, bottom = 9.dp, end = 4.dp),
+                .padding(start = 14.dp, top = 11.dp, bottom = 11.dp, end = 4.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (chat.pinned) Text("◆", color = palette.accent, fontSize = 8.sp, modifier = Modifier.padding(end = 5.dp))
+                if (chat.pinned) Text("◆", color = palette.tint, fontSize = 8.sp, modifier = Modifier.padding(end = 5.dp))
                 Text(
-                    chat.title, color = palette.text, fontSize = 13.5.sp,
-                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                    chat.title, color = palette.text, fontSize = 14.5.sp,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
             if (snippet.isNotEmpty()) {
                 Text(
-                    snippet, color = palette.muted, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    snippet, color = palette.muted, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 2.dp),
                 )
             }
-            Row(Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(timeAgo(chat.updatedAt), color = palette.muted, fontFamily = Mono, fontSize = 8.5.sp)
+            Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(timeAgo(chat.updatedAt), color = palette.muted, fontSize = 11.sp)
                 if (chat.messages.isNotEmpty()) {
-                    Text("  ·  ${chat.messages.size} msg", color = palette.muted, fontFamily = Mono, fontSize = 8.5.sp)
+                    Text(" · ${chat.messages.size} messages", color = palette.muted, fontSize = 11.sp)
                 }
-                if (streaming) Text("  ·  STREAMING", color = palette.accent, fontFamily = Mono, fontSize = 8.5.sp, letterSpacing = .6.sp)
+                if (streaming) Text(" · Streaming", color = palette.tint, fontSize = 11.sp, fontWeight = FontWeight.Medium)
             }
         }
         Text(
@@ -389,21 +389,21 @@ private fun ChatRow(
             modifier = Modifier.alpha(if (locked) .35f else 1f).clip(CircleShape)
                 .clickable(enabled = !locked, role = Role.Button, onClick = onRename)
                 .semantics { contentDescription = "Rename chat" }
-                .padding(horizontal = 6.dp, vertical = 7.dp),
+                .padding(horizontal = 7.dp, vertical = 9.dp),
         )
         Text(
-            if (chat.pinned) "◆" else "◇", color = if (chat.pinned) palette.accent else palette.muted, fontSize = 12.sp,
+            if (chat.pinned) "◆" else "◇", color = if (chat.pinned) palette.tint else palette.muted, fontSize = 12.sp,
             modifier = Modifier.alpha(if (locked) .35f else 1f).clip(CircleShape)
                 .clickable(enabled = !locked, role = Role.Button, onClick = onPin)
                 .semantics { contentDescription = if (chat.pinned) "Unpin chat" else "Pin chat" }
-                .padding(horizontal = 7.dp, vertical = 9.dp),
+                .padding(horizontal = 7.dp, vertical = 10.dp),
         )
         Text(
             "×", color = palette.muted, fontSize = 16.sp,
             modifier = Modifier.alpha(if (locked) .35f else 1f).clip(CircleShape)
                 .clickable(enabled = !locked, role = Role.Button, onClick = onDelete)
                 .semantics { contentDescription = "Delete chat" }
-                .padding(start = 5.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
+                .padding(start = 6.dp, end = 10.dp, top = 7.dp, bottom = 7.dp),
         )
     }
 }
@@ -417,19 +417,18 @@ private fun SidebarTile(
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = SmallCardShape
     Column(
-        modifier.alpha(if (enabled) 1f else .45f).clip(shape).background(palette.raised.copy(alpha = .75f))
-            .border(1.dp, palette.border.copy(alpha = .45f), shape)
+        modifier.alpha(if (enabled) 1f else .4f).clip(shape).background(palette.raised.copy(alpha = .62f))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 11.dp, vertical = 6.dp),
+            .padding(horizontal = 13.dp, vertical = 8.dp),
     ) {
         Text(
-            title, color = palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+            title, color = palette.text, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Text(
-            subtitle, color = palette.muted, fontFamily = Mono, fontSize = 8.sp, maxLines = 1,
+            subtitle, color = palette.muted, fontSize = 10.5.sp, maxLines = 1,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.dp),
         )
     }
@@ -437,22 +436,21 @@ private fun SidebarTile(
 
 @Composable
 private fun NoteHitRow(note: Note, palette: Palette, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(15.dp)
+    val shape = SmallCardShape
     Row(
-        Modifier.fillMaxWidth().clip(shape).background(palette.bg.copy(alpha = .5f))
-            .border(1.dp, palette.border.copy(alpha = .45f), shape)
+        Modifier.fillMaxWidth().clip(shape).background(palette.raised.copy(alpha = .5f))
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("✎", color = palette.accent, fontSize = 13.sp)
-        Spacer(Modifier.width(8.dp))
+        Text("✎", color = palette.tint, fontSize = 13.sp)
+        Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                note.text.replace(Regex("\\s+"), " ").take(84), color = palette.text, fontSize = 12.5.sp,
+                note.text.replace(Regex("\\s+"), " ").take(84), color = palette.text, fontSize = 13.sp,
                 maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
-            Text("NOTE  ·  ${timeAgo(note.updatedAt)}", color = palette.muted, fontFamily = Mono, fontSize = 8.sp, modifier = Modifier.padding(top = 2.dp))
+            Text("Note · ${timeAgo(note.updatedAt)}", color = palette.muted, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))
         }
     }
 }
@@ -460,39 +458,37 @@ private fun NoteHitRow(note: Note, palette: Palette, onClick: () -> Unit) {
 @Composable
 private fun AdviceBadge(text: String, tone: Color, palette: Palette) {
     Text(
-        text, color = tone, fontFamily = Mono, fontSize = 8.sp, letterSpacing = .6.sp, maxLines = 1,
-        modifier = Modifier.clip(CircleShape).background(tone.copy(alpha = .12f))
-            .border(1.dp, tone.copy(alpha = .45f), CircleShape).padding(horizontal = 8.dp, vertical = 4.dp),
+        sentenceLabel(text), color = tone, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = .1.sp, maxLines = 1,
+        modifier = Modifier.clip(CircleShape).background(tone.copy(alpha = .12f)).padding(horizontal = 10.dp, vertical = 5.dp),
     )
 }
 
 @Composable
 private fun InfoLine(label: String, value: String, palette: Palette, valueTone: Color? = null) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 2.5.dp), verticalAlignment = Alignment.Top) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.5.dp), verticalAlignment = Alignment.Top) {
         Text(
-            label, color = palette.muted, fontFamily = Mono, fontSize = 8.5.sp, letterSpacing = .8.sp,
-            modifier = Modifier.width(50.dp).padding(top = 1.5.dp),
+            sentenceLabel(label), color = palette.muted, fontSize = 11.5.sp, fontWeight = FontWeight.Medium,
+            modifier = Modifier.width(66.dp).padding(top = 1.dp),
         )
-        Text(value, color = valueTone ?: palette.text, fontSize = 11.5.sp, lineHeight = 16.sp, modifier = Modifier.weight(1f))
+        Text(value, color = valueTone ?: palette.text, fontSize = 12.5.sp, lineHeight = 18.sp, modifier = Modifier.weight(1f))
     }
 }
 
 @Composable
 private fun DeviceCard(device: DeviceProfile, plan: SetupPlan, palette: Palette) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = CardShape
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(palette.bg.copy(alpha = .65f))
-            .border(1.dp, palette.border.copy(alpha = .55f), shape).padding(14.dp),
+        Modifier.fillMaxWidth().clip(shape).background(palette.raised.copy(alpha = .55f)).padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    device.deviceLabel.ifBlank { "This device" }, color = palette.text, fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    device.deviceLabel.ifBlank { "This device" }, color = palette.text, fontSize = 15.5.sp,
+                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     device.osLabel.ifBlank { "platform ${device.platform}" }, color = palette.muted,
-                    fontFamily = Mono, fontSize = 8.5.sp, letterSpacing = .4.sp, modifier = Modifier.padding(top = 2.dp),
+                    fontSize = 11.5.sp, modifier = Modifier.padding(top = 2.dp),
                 )
             }
             Spacer(Modifier.width(8.dp))
@@ -514,12 +510,12 @@ private fun DeviceCard(device: DeviceProfile, plan: SetupPlan, palette: Palette)
         )
         Text(
             plan.engine.reason, color = if (plan.engine.usable) palette.muted else palette.warn,
-            fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 5.dp),
+            fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 6.dp),
         )
         Text(
             "The hardware name is shown for reference only. The suggestion below comes from the CPU features, free RAM, and storage readings above — not the phone's model name.",
-            color = palette.muted.copy(alpha = .85f), fontSize = 10.sp, lineHeight = 14.5.sp,
-            modifier = Modifier.padding(top = 7.dp),
+            color = palette.muted.copy(alpha = .88f), fontSize = 11.sp, lineHeight = 16.sp,
+            modifier = Modifier.padding(top = 8.dp),
         )
     }
 }
@@ -537,24 +533,23 @@ private fun RecommendationCard(
     onPick: () -> Unit,
     onClose: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = CardShape
     val rec = plan.recommended
     if (rec == null) {
         Column(
-            Modifier.fillMaxWidth().clip(shape).background(palette.warn.copy(alpha = .08f))
-                .border(1.dp, palette.warn.copy(alpha = .4f), shape).padding(14.dp),
+            Modifier.fillMaxWidth().clip(shape).background(palette.warn.copy(alpha = .10f)).padding(16.dp),
         ) {
             Text(
                 if (!plan.engine.usable) "No model can run in this build" else "No model fits right now",
-                color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                color = palette.text, fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold,
             )
             Text(
-                plan.warnings.firstOrNull() ?: plan.summary, color = palette.muted, fontSize = 12.sp,
-                lineHeight = 17.sp, modifier = Modifier.padding(top = 5.dp),
+                plan.warnings.firstOrNull() ?: plan.summary, color = palette.muted, fontSize = 12.5.sp,
+                lineHeight = 18.sp, modifier = Modifier.padding(top = 5.dp),
             )
             Text(
                 "Chat history, notes, search, and Markdown export keep working without a model. Dæmon.Local never falls back to a cloud service.",
-                color = palette.muted, fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 8.dp),
+                color = palette.muted, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 8.dp),
             )
         }
         return
@@ -564,17 +559,16 @@ private fun RecommendationCard(
     val v = rec.verification
     val fit = rec.fit
     val verified = rec.verdict == Verdict.PASS
-    val tone = if (verified) palette.success else palette.accent
+    val tone = if (verified) palette.success else palette.tint
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(tone.copy(alpha = .08f))
-            .border(1.dp, tone.copy(alpha = .42f), shape).padding(14.dp),
+        Modifier.fillMaxWidth().clip(shape).background(palette.raised.copy(alpha = .65f)).padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(c.name, color = palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text(c.name, color = palette.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                 Text(
-                    "${c.quant} · ${c.paramsLabel} params · ~${formatMb(c.fileMb)}", color = palette.muted,
-                    fontFamily = Mono, fontSize = 8.5.sp, letterSpacing = .4.sp, modifier = Modifier.padding(top = 3.dp),
+                    "${c.quant} · ${c.paramsLabel} params · ~${formatMb(c.fileMb)}", color = palette.tint,
+                    fontSize = 11.5.sp, modifier = Modifier.padding(top = 3.dp),
                 )
             }
             Spacer(Modifier.width(8.dp))
@@ -585,10 +579,10 @@ private fun RecommendationCard(
             Text(
                 "${shortContext(rec.context)} context suggested · estimated peak ~${formatMb(fit.peakMb)} RAM" +
                     if (fit.tight) " · tight fit" else "",
-                color = if (fit.tight) palette.warn else palette.text, fontSize = 12.sp, lineHeight = 17.sp,
+                color = if (fit.tight) palette.warn else palette.text, fontSize = 12.5.sp, lineHeight = 18.sp,
             )
         }
-        Text(rec.reason, color = palette.muted, fontSize = 12.sp, lineHeight = 17.5.sp, modifier = Modifier.padding(top = 5.dp))
+        Text(rec.reason, color = palette.muted, fontSize = 12.5.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 6.dp))
         if (v != null) {
             TestFacts(v, palette, Modifier.padding(top = 6.dp))
         }
@@ -621,16 +615,16 @@ private fun TestFacts(v: VerificationResult, palette: Palette, modifier: Modifie
     Text(
         "Test at ${shortContext(v.context)}: load ${formatSeconds(v.loadMs)} · first token ${v.firstTokenMs} ms · " +
             "${formatTps(v.decodeTps)} tok/s · ${v.tokens} pieces · prompt ${v.promptTokens} tokens · RAM ${formatMb(v.availBeforeMb)} → ${formatMb(v.availAfterMb)}",
-        color = palette.muted, fontFamily = Mono, fontSize = 8.5.sp, lineHeight = 13.sp, modifier = modifier,
+        color = palette.muted, fontSize = 11.sp, lineHeight = 16.sp, modifier = modifier,
     )
 }
 
 @Composable
 private fun OpenPageLink(url: String, palette: Palette, onOpen: (String) -> Unit) {
     Text(
-        "Open page ↗", color = palette.accent, fontSize = 11.5.sp, fontWeight = FontWeight.Medium,
-        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { onOpen(url) }
-            .padding(horizontal = 4.dp, vertical = 6.dp),
+        "Open page ↗", color = palette.tint, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) { onOpen(url) }
+            .padding(horizontal = 10.dp, vertical = 8.dp),
     )
 }
 
@@ -666,17 +660,16 @@ private fun CatalogCard(
         bad || (fit is Fit.Fits && fit.tight) -> palette.warn
         else -> palette.muted
     }
-    val shape = RoundedCornerShape(16.dp)
+    val shape = SmallCardShape
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(if (advice.recommended) palette.accent.copy(alpha = .07f) else palette.bg.copy(alpha = .6f))
-            .border(1.dp, if (advice.recommended) palette.accent.copy(alpha = .45f) else palette.border.copy(alpha = .55f), shape).padding(13.dp),
+        Modifier.fillMaxWidth().clip(shape).background(if (advice.recommended) palette.tint.copy(alpha = .10f) else palette.raised.copy(alpha = .55f)).padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(c.name, color = palette.text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                Text(c.name, color = palette.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
                 Text(
-                    "${c.quant} · ~${formatMb(c.fileMb)} · ${c.paramsLabel} params", color = palette.accent,
-                    fontFamily = Mono, fontSize = 9.sp, letterSpacing = .3.sp, modifier = Modifier.padding(top = 2.dp),
+                    "${c.quant} · ~${formatMb(c.fileMb)} · ${c.paramsLabel} params", color = palette.tint,
+                    fontSize = 11.5.sp, modifier = Modifier.padding(top = 2.dp),
                 )
             }
             Spacer(Modifier.width(8.dp))
@@ -757,6 +750,7 @@ internal fun ModelsSheet(vm: ChatStore, onClose: () -> Unit, onPick: () -> Unit,
 
     ModalBottomSheet(
         onDismissRequest = onClose,
+        shape = ModalSheetShape,
         containerColor = palette.surface,
         contentColor = palette.text,
         scrimColor = palette.scrim,
@@ -765,28 +759,32 @@ internal fun ModelsSheet(vm: ChatStore, onClose: () -> Unit, onPick: () -> Unit,
     ) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()
-                .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+                .padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
         ) {
-            KickerFlag("ADAPTIVE SETUP", palette, accent = true)
+            KickerFlag("Adaptive setup", palette, accent = true)
             Spacer(Modifier.height(10.dp))
-            Text("Models", color = palette.text, fontSize = 29.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-1).sp)
+            Text("Models", color = palette.text, fontFamily = Serif, fontSize = 34.sp, fontWeight = FontWeight.Normal, letterSpacing = (-0.4).sp)
             Text(
                 "Dæmon.Local reads this phone's CPU features, free memory, and storage — not its name — then suggests the largest model it can run. A model is only called verified after a short test passes here. Files are copied into private storage.",
-                color = palette.muted, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 4.dp),
+                color = palette.muted, fontSize = 13.5.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 5.dp),
             )
             Spacer(Modifier.height(14.dp))
 
             Row(
-                Modifier.fillMaxWidth().alpha(if (locked) .45f else 1f).clip(RoundedCornerShape(16.dp))
-                    .background(Brush.horizontalGradient(listOf(palette.accent, palette.accentAlt)))
+                Modifier.fillMaxWidth().alpha(if (locked) .45f else 1f).clip(CardShape).background(palette.accent)
                     .clickable(enabled = !locked, role = Role.Button, onClick = onPick)
-                    .padding(horizontal = 16.dp, vertical = 13.dp),
+                    .padding(horizontal = 18.dp, vertical = 15.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("＋", color = palette.onAccent, fontSize = 17.sp, fontWeight = FontWeight.Bold, lineHeight = 19.sp)
-                Spacer(Modifier.width(8.dp))
-                Text("Import GGUF", color = palette.onAccent, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                Text("from this phone", color = palette.onAccent.copy(alpha = .7f), fontSize = 11.sp)
+                Box(Modifier.size(38.dp).clip(CircleShape).background(palette.onAccent.copy(alpha = .14f)), contentAlignment = Alignment.Center) {
+                    Text("＋", color = palette.onAccent, fontSize = 18.sp, fontWeight = FontWeight.Medium, lineHeight = 20.sp)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Import GGUF", color = palette.onAccent, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Choose a model from this phone", color = palette.onAccent.copy(alpha = .72f), fontSize = 11.5.sp, modifier = Modifier.padding(top = 1.dp))
+                }
+                Text("→", color = palette.onAccent, fontSize = 18.sp, fontWeight = FontWeight.Medium)
             }
 
             val busyText = vm.busy
@@ -821,17 +819,16 @@ internal fun ModelsSheet(vm: ChatStore, onClose: () -> Unit, onPick: () -> Unit,
             SectionLabel("ON THIS PHONE", palette)
             if (vm.models.isNotEmpty()) {
                 Text(
-                    "${vm.models.size} MODEL${if (vm.models.size == 1) "" else "S"} · ${humanSize(vm.models.sumOf { it.bytes })} IN PRIVATE STORAGE",
-                    color = palette.muted, fontFamily = Mono, fontSize = 8.sp, letterSpacing = .8.sp,
+                    "${vm.models.size} model${if (vm.models.size == 1) "" else "s"} · ${humanSize(vm.models.sumOf { it.bytes })} in private storage",
+                    color = palette.muted, fontSize = 11.5.sp,
                     modifier = Modifier.padding(bottom = 8.dp),
                 )
             }
             if (vm.models.isEmpty()) {
                 Text(
                     "No models imported yet. Import a GGUF you already downloaded, or use a catalog link below in your browser first.",
-                    color = palette.muted, fontSize = 12.5.sp, lineHeight = 18.sp,
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(palette.bg.copy(alpha = .55f))
-                        .border(1.dp, palette.border.copy(alpha = .5f), RoundedCornerShape(14.dp)).padding(13.dp),
+                    color = palette.muted, fontSize = 13.sp, lineHeight = 19.sp,
+                    modifier = Modifier.fillMaxWidth().clip(SmallCardShape).background(palette.raised.copy(alpha = .55f)).padding(16.dp),
                 )
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -872,13 +869,12 @@ internal fun ModelsSheet(vm: ChatStore, onClose: () -> Unit, onPick: () -> Unit,
                     CatalogCard(advice, vm, palette, locked, copied, copy, open, onPick, onClose)
                 }
                 Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(palette.bg.copy(alpha = .45f))
-                        .border(1.dp, palette.border.copy(alpha = .45f), RoundedCornerShape(16.dp)).padding(13.dp),
+                    Modifier.fillMaxWidth().clip(SmallCardShape).background(palette.raised.copy(alpha = .55f)).padding(16.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("More GGUF instruct models", color = palette.text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
-                            Text("Browse Hugging Face", color = palette.accent, fontFamily = Mono, fontSize = 9.sp, modifier = Modifier.padding(top = 2.dp))
+                            Text("More GGUF instruct models", color = palette.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Browse Hugging Face", color = palette.tint, fontSize = 11.5.sp, modifier = Modifier.padding(top = 2.dp))
                         }
                         SheetPill(if (copied == ModelCatalog.BROWSE_URL) "Copied" else "Copy link", palette, accent = copied == ModelCatalog.BROWSE_URL) { copy(ModelCatalog.BROWSE_URL) }
                     }
@@ -898,13 +894,12 @@ internal fun ModelsSheet(vm: ChatStore, onClose: () -> Unit, onPick: () -> Unit,
                 for (n in listOf(1024, 2048, 4096, 8192, 16384)) {
                     val on = vm.context == n
                     Text(
-                        shortContext(n) + if (n > 4096) " ✦" else "", fontSize = 12.sp,
-                        color = if (on) palette.onAccent else palette.text, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+                        shortContext(n) + if (n > 4096) " ✦" else "", fontSize = 12.5.sp,
+                        color = if (on) palette.onAccent else palette.text, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
                         modifier = Modifier.alpha(if (vm.isGenerating) .45f else 1f).clip(CircleShape)
-                            .background(if (on) palette.accent else palette.raised)
-                            .border(1.dp, if (on) Color.Transparent else palette.border.copy(alpha = .6f), CircleShape)
+                            .background(if (on) palette.accent else palette.raised.copy(alpha = .7f))
                             .clickable(enabled = !vm.isGenerating, role = Role.Button) { vm.updateContext(n) }
-                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                            .padding(horizontal = 15.dp, vertical = 9.dp),
                     )
                 }
             }
@@ -943,6 +938,7 @@ internal fun ModelsSheet(vm: ChatStore, onClose: () -> Unit, onPick: () -> Unit,
     if (target != null) {
         AlertDialog(
             onDismissRequest = { remove = null },
+            shape = DialogShape,
             containerColor = palette.surface, titleContentColor = palette.text, textContentColor = palette.muted,
             title = { Text("Remove model?") },
             text = { Text("This deletes the app’s private copy of ${target.label} and its test result, not the original file.") },
@@ -977,21 +973,19 @@ private fun StarterRow(
     onOpen: (String) -> Unit,
     onPick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(15.dp)
+    val shape = SmallCardShape
     Column(
         Modifier.fillMaxWidth().clip(shape)
-            .background(if (imported != null) palette.accent.copy(alpha = .07f) else palette.bg.copy(alpha = .6f))
-            .border(1.dp, if (imported != null) palette.accent.copy(alpha = .30f) else palette.border.copy(alpha = .55f), shape)
-            .padding(12.dp),
+            .background(if (imported != null) palette.tint.copy(alpha = .10f) else palette.raised.copy(alpha = .55f))
+            .padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(model.name, color = palette.text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                Text(model.name, color = palette.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
                 Text(
                     "${model.quant ?: "GGUF"} · ${humanSize(model.sizeBytes)}" +
                         (model.companion?.let { " + ${humanSize(it.sizeBytes)} projector" } ?: ""),
-                    color = palette.accent, fontFamily = Mono, fontSize = 9.sp, letterSpacing = .3.sp,
-                    modifier = Modifier.padding(top = 2.dp),
+                    color = palette.tint, fontSize = 11.5.sp, modifier = Modifier.padding(top = 2.dp),
                 )
             }
             if (imported != null) {
@@ -999,7 +993,7 @@ private fun StarterRow(
                 AdviceBadge("IN LIBRARY", palette.success, palette)
             }
         }
-        Text(model.description, color = palette.muted, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 6.dp))
+        Text(model.description, color = palette.muted, fontSize = 12.5.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 7.dp))
         if (model.isVision) {
             Text(
                 "Vision projector: image input is not supported in this build. Copy the projector link if you use another runtime.",
@@ -1008,12 +1002,12 @@ private fun StarterRow(
         }
         Text(
             "${model.license} · ${model.repo}",
-            color = palette.muted.copy(alpha = .85f), fontFamily = Mono, fontSize = 8.5.sp, lineHeight = 12.5.sp,
-            modifier = Modifier.padding(top = 5.dp),
+            color = palette.muted.copy(alpha = .88f), fontSize = 11.sp, lineHeight = 15.5.sp,
+            modifier = Modifier.padding(top = 6.dp),
         )
         Text(
             "SHA-256 ${model.sha256.take(16)}…",
-            color = palette.muted.copy(alpha = .75f), fontFamily = Mono, fontSize = 8.5.sp, lineHeight = 12.5.sp,
+            color = palette.muted.copy(alpha = .78f), fontSize = 11.sp, lineHeight = 15.5.sp,
             modifier = Modifier.padding(top = 2.dp),
         )
         if (imported != null) {
@@ -1079,12 +1073,11 @@ private fun LibraryRow(
             h.slidingWindow?.let { add("${shortContext(it)} sliding") }
         }.joinToString(" · ")
     }
-    val shape = RoundedCornerShape(15.dp)
+    val shape = CardShape
     Column(
         Modifier.fillMaxWidth().clip(shape)
-            .background(if (ready) palette.accent.copy(alpha = .10f) else palette.raised)
-            .border(1.dp, if (ready) palette.accent.copy(alpha = .45f) else Color.Transparent, shape)
-            .padding(start = 12.dp, top = 9.dp, bottom = 9.dp, end = 10.dp),
+            .background(if (ready) palette.tint.copy(alpha = .10f) else palette.raised.copy(alpha = .7f))
+            .padding(start = 16.dp, top = 13.dp, bottom = 13.dp, end = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(
@@ -1093,14 +1086,14 @@ private fun LibraryRow(
                 },
             ) {
                 Text(
-                    w.label, color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                    w.label, color = palette.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    (if (ready) "READY · " else "") + humanSize(w.bytes) +
+                    (if (ready) "Ready · " else "") + humanSize(w.bytes) +
                         (c?.let { " · ${it.quant} · ${it.paramsLabel} params" } ?: " · custom GGUF"),
-                    color = if (ready) palette.accent else palette.muted, fontFamily = Mono, fontSize = 8.5.sp,
-                    letterSpacing = .3.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp),
+                    color = if (ready) palette.tint else palette.muted, fontSize = 11.5.sp,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp),
                 )
             }
             Spacer(Modifier.width(6.dp))
@@ -1110,8 +1103,8 @@ private fun LibraryRow(
         }
         Text(
             pinned?.let { "Pinned model · ${it.license} · ${it.repo}" } ?: "Custom GGUF · not in the pinned starter catalog",
-            color = palette.muted.copy(alpha = .85f), fontFamily = Mono, fontSize = 8.5.sp, lineHeight = 12.5.sp,
-            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp),
+            color = palette.muted.copy(alpha = .88f), fontSize = 11.sp, lineHeight = 15.5.sp,
+            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp),
         )
         val hashTone = when (hash) {
             HashStatus.VERIFIED -> palette.success
@@ -1125,13 +1118,13 @@ private fun LibraryRow(
                 HashStatus.UNHASHED -> "SHA-256 not recorded · import this file again to verify"
                 HashStatus.UNPINNED -> if (w.sha256.isNotBlank()) "SHA-256 ${w.sha256.take(12)}…" else "SHA-256 not recorded"
             },
-            color = hashTone, fontFamily = Mono, fontSize = 8.5.sp, lineHeight = 12.5.sp,
+            color = hashTone, fontSize = 11.sp, lineHeight = 15.5.sp,
             maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp),
         )
         if (header != null && !headerText.isNullOrBlank()) {
             Text(
                 "GGUF v${header.version} · $headerText",
-                color = palette.muted.copy(alpha = .85f), fontFamily = Mono, fontSize = 8.5.sp, lineHeight = 12.5.sp,
+                color = palette.muted.copy(alpha = .88f), fontSize = 11.sp, lineHeight = 15.5.sp,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp),
             )
         }
@@ -1140,10 +1133,10 @@ private fun LibraryRow(
             Text(
                 "RAM estimate: ~${formatMb(memory.peakMb)} peak at ${shortContext(memory.contextSize)} · ${memory.verdict.label}$safe",
                 color = if (memory.verdict == MemoryVerdict.TIGHT || memory.verdict == MemoryVerdict.RISKY || memory.verdict == MemoryVerdict.OVERFLOW) palette.warn else palette.muted,
-                fontSize = 10.5.sp, lineHeight = 15.sp, modifier = Modifier.padding(top = 4.dp),
+                fontSize = 11.5.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 5.dp),
             )
         }
-        Spacer(Modifier.height(7.dp))
+        Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             val (label, tone) = when (v?.verdict) {
                 Verdict.PASS -> "TESTED · ${formatTps(v.decodeTps)} tok/s" to palette.success
@@ -1156,7 +1149,7 @@ private fun LibraryRow(
             Spacer(Modifier.width(7.dp))
             Text(
                 if (v == null) "Run the short test before relying on it" else "at ${shortContext(v.context)} · ${v.message}",
-                color = palette.muted, fontSize = 10.5.sp, lineHeight = 14.5.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                color = palette.muted, fontSize = 11.5.sp, lineHeight = 16.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -1172,7 +1165,7 @@ private fun LibraryRow(
             }
             Spacer(Modifier.weight(1f))
             Text(
-                "Remove", color = palette.muted, fontSize = 11.5.sp, fontWeight = FontWeight.Medium,
+                "Remove", color = palette.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium,
                 modifier = Modifier.alpha(if (locked) .35f else 1f).clip(CircleShape)
                     .clickable(enabled = !locked, role = Role.Button, onClick = onRemove)
                     .semantics { contentDescription = "Remove model" }
@@ -1181,8 +1174,8 @@ private fun LibraryRow(
         }
         if (v?.reply?.isNotBlank() == true) {
             Text(
-                "Reply: ${v.reply.replace(Regex("\\s+"), " ").take(120)}", color = palette.muted.copy(alpha = .8f),
-                fontFamily = Mono, fontSize = 8.sp, lineHeight = 12.sp, modifier = Modifier.padding(top = 5.dp),
+                "Reply: ${v.reply.replace(Regex("\\s+"), " ").take(120)}", color = palette.muted.copy(alpha = .85f),
+                fontSize = 11.sp, lineHeight = 15.5.sp, modifier = Modifier.padding(top = 6.dp),
             )
         }
     }
@@ -1191,8 +1184,8 @@ private fun LibraryRow(
 @Composable
 private fun SectionLabel(text: String, palette: Palette) {
     Text(
-        text, color = palette.muted, fontFamily = Mono, fontSize = 9.sp, letterSpacing = 1.2.sp,
-        modifier = Modifier.padding(top = 18.dp, bottom = 8.dp),
+        sentenceLabel(text), color = palette.muted, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold,
+        letterSpacing = .1.sp, modifier = Modifier.padding(top = 22.dp, bottom = 9.dp),
     )
 }
 
@@ -1200,11 +1193,10 @@ private fun SectionLabel(text: String, palette: Palette) {
 private fun SheetPill(label: String, palette: Palette, enabled: Boolean = true, accent: Boolean = false, onClick: () -> Unit) {
     Text(
         label, color = if (!enabled) palette.muted.copy(alpha = .5f) else if (accent) palette.onAccent else palette.text,
-        fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.clip(CircleShape).background(if (accent && enabled) palette.accent else palette.raised)
-            .border(1.dp, if (accent) Color.Transparent else palette.border.copy(alpha = .6f), CircleShape)
+        fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.clip(CircleShape).background(if (accent && enabled) palette.accent else palette.raised.copy(alpha = .8f))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 13.dp, vertical = 7.dp),
+            .padding(horizontal = 14.dp, vertical = 8.dp),
     )
 }
 
@@ -1230,6 +1222,7 @@ internal fun NotesSheet(
 
     ModalBottomSheet(
         onDismissRequest = onClose,
+        shape = ModalSheetShape,
         containerColor = palette.surface,
         contentColor = palette.text,
         scrimColor = palette.scrim,
@@ -1238,13 +1231,13 @@ internal fun NotesSheet(
     ) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()
-                .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+                .padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    KickerFlag("PRIVATE NOTES", palette, accent = true)
+                    KickerFlag("Private notes", palette, accent = true)
                     Spacer(Modifier.height(10.dp))
-                    Text("Notes", color = palette.text, fontSize = 29.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-1).sp)
+                    Text("Notes", color = palette.text, fontFamily = Serif, fontSize = 34.sp, fontWeight = FontWeight.Normal, letterSpacing = (-0.4).sp)
                 }
                 Spacer(Modifier.width(10.dp))
                 SheetPill("Export notes .md", palette, enabled = vm.notes.isNotEmpty()) {
@@ -1261,36 +1254,35 @@ internal fun NotesSheet(
                 value = draft,
                 onValueChange = { draft = it.take(4000) },
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("Write a note…", color = palette.muted, fontSize = 13.sp) },
-                textStyle = TextStyle(color = palette.text, fontSize = 13.5.sp, lineHeight = 19.sp),
+                placeholder = { Text("Write a note…", color = palette.muted, fontSize = 14.sp) },
+                textStyle = TextStyle(color = palette.text, fontSize = 14.5.sp, lineHeight = 21.sp),
                 minLines = 2, maxLines = 6,
-                shape = RoundedCornerShape(16.dp),
+                shape = SmallCardShape,
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = palette.accent.copy(alpha = .7f),
-                    unfocusedBorderColor = palette.border.copy(alpha = .65f),
-                    cursorColor = palette.accent,
-                    focusedContainerColor = palette.bg.copy(alpha = .5f),
-                    unfocusedContainerColor = palette.bg.copy(alpha = .5f),
+                    focusedBorderColor = palette.tint.copy(alpha = .65f),
+                    unfocusedBorderColor = palette.border.copy(alpha = .5f),
+                    cursorColor = palette.tint,
+                    focusedContainerColor = palette.raised.copy(alpha = .5f),
+                    unfocusedContainerColor = palette.raised.copy(alpha = .4f),
                 ),
             )
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("${draft.length} / 4000", color = palette.muted, fontFamily = Mono, fontSize = 8.5.sp, modifier = Modifier.weight(1f))
+                Text("${draft.length} / 4000", color = palette.muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
                 SheetPill("Save note", palette, enabled = draft.isNotBlank(), accent = true, onClick = add)
             }
             if (vm.notes.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(palette.bg)
-                        .border(1.dp, palette.border.copy(alpha = .6f), RoundedCornerShape(14.dp)).padding(start = 11.dp, end = 4.dp),
+                    Modifier.fillMaxWidth().clip(CircleShape).background(palette.raised.copy(alpha = .55f)).padding(start = 14.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text("⌕", color = palette.muted, fontSize = 15.sp)
                     BasicTextField(
                         value = query, onValueChange = { query = it.take(80) },
-                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 11.dp), singleLine = true,
-                        textStyle = TextStyle(color = palette.text, fontSize = 13.sp), cursorBrush = SolidColor(palette.accent),
+                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 12.dp), singleLine = true,
+                        textStyle = TextStyle(color = palette.text, fontSize = 14.sp), cursorBrush = SolidColor(palette.tint),
                         decorationBox = { inner ->
-                            if (query.isEmpty()) Text("Search notes", color = palette.muted, fontSize = 13.sp)
+                            if (query.isEmpty()) Text("Search notes", color = palette.muted, fontSize = 13.5.sp)
                             inner()
                         },
                     )
@@ -1310,30 +1302,28 @@ internal fun NotesSheet(
                         vm.notes.isEmpty() -> "No notes yet. Write one above — it stays on this phone."
                         else -> "No notes match that search."
                     },
-                    color = palette.muted, fontSize = 12.5.sp, lineHeight = 18.sp,
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(palette.bg.copy(alpha = .55f))
-                        .border(1.dp, palette.border.copy(alpha = .5f), RoundedCornerShape(14.dp)).padding(13.dp),
+                    color = palette.muted, fontSize = 13.sp, lineHeight = 19.sp,
+                    modifier = Modifier.fillMaxWidth().clip(SmallCardShape).background(palette.raised.copy(alpha = .55f)).padding(16.dp),
                 )
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     visible.forEach { note ->
-                        val shape = RoundedCornerShape(15.dp)
+                        val shape = SmallCardShape
                         Column(
-                            Modifier.fillMaxWidth().clip(shape).background(palette.raised.copy(alpha = .75f))
-                                .border(1.dp, palette.border.copy(alpha = .45f), shape).padding(horizontal = 13.dp, vertical = 10.dp),
+                            Modifier.fillMaxWidth().clip(shape).background(palette.raised.copy(alpha = .68f)).padding(horizontal = 16.dp, vertical = 13.dp),
                         ) {
-                            Text(note.text, color = palette.text, fontSize = 13.sp, lineHeight = 19.sp)
-                            Row(Modifier.fillMaxWidth().padding(top = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(timeAgo(note.updatedAt), color = palette.muted, fontFamily = Mono, fontSize = 8.sp, modifier = Modifier.weight(1f))
+                            Text(note.text, color = palette.text, fontSize = 14.sp, lineHeight = 21.sp)
+                            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(timeAgo(note.updatedAt), color = palette.muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
                                 Text(
-                                    "Edit", color = palette.accent, fontSize = 11.5.sp, fontWeight = FontWeight.Medium,
+                                    "Edit", color = palette.tint, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) { editing = note; editText = note.text }
-                                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                                        .padding(horizontal = 10.dp, vertical = 5.dp),
                                 )
                                 Text(
-                                    "Delete", color = palette.muted, fontSize = 11.5.sp, fontWeight = FontWeight.Medium,
+                                    "Delete", color = palette.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium,
                                     modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) { pendingDelete = note }
-                                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                                        .padding(horizontal = 10.dp, vertical = 5.dp),
                                 )
                             }
                         }
@@ -1347,17 +1337,18 @@ internal fun NotesSheet(
     if (edit != null) {
         AlertDialog(
             onDismissRequest = { editing = null },
+            shape = DialogShape,
             containerColor = palette.surface, titleContentColor = palette.text, textContentColor = palette.muted,
             title = { Text("Edit note") },
             text = {
                 OutlinedTextField(
                     value = editText, onValueChange = { editText = it.take(4000) }, modifier = Modifier.fillMaxWidth(),
-                    textStyle = TextStyle(color = palette.text, fontSize = 13.5.sp, lineHeight = 19.sp), minLines = 3, maxLines = 8,
-                    shape = RoundedCornerShape(14.dp),
+                    textStyle = TextStyle(color = palette.text, fontSize = 14.5.sp, lineHeight = 21.sp), minLines = 3, maxLines = 8,
+                    shape = SmallCardShape,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = palette.accent.copy(alpha = .7f), unfocusedBorderColor = palette.border.copy(alpha = .65f),
-                        cursorColor = palette.accent, focusedContainerColor = palette.bg.copy(alpha = .5f),
-                        unfocusedContainerColor = palette.bg.copy(alpha = .5f),
+                        focusedBorderColor = palette.tint.copy(alpha = .65f), unfocusedBorderColor = palette.border.copy(alpha = .5f),
+                        cursorColor = palette.tint, focusedContainerColor = palette.raised.copy(alpha = .5f),
+                        unfocusedContainerColor = palette.raised.copy(alpha = .4f),
                     ),
                 )
             },
@@ -1376,6 +1367,7 @@ internal fun NotesSheet(
     if (doomed != null) {
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
+            shape = DialogShape,
             containerColor = palette.surface, titleContentColor = palette.text, textContentColor = palette.muted,
             title = { Text("Delete this note?") },
             text = { Text("“${doomed.text.replace(Regex("\\s+"), " ").take(60)}” is removed from this phone.") },
@@ -1394,6 +1386,7 @@ internal fun NotesSheet(
 internal fun PersonasSheet(vm: ChatStore, onClose: () -> Unit, palette: Palette) {
     ModalBottomSheet(
         onDismissRequest = onClose,
+        shape = ModalSheetShape,
         containerColor = palette.surface,
         contentColor = palette.text,
         scrimColor = palette.scrim,
@@ -1402,50 +1395,52 @@ internal fun PersonasSheet(vm: ChatStore, onClose: () -> Unit, palette: Palette)
     ) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()
-                .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+                .padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
         ) {
-            KickerFlag("VOICE / TEMPERATURE", palette, accent = true)
+            KickerFlag("Voice and temperature", palette, accent = true)
             Spacer(Modifier.height(10.dp))
-            Text("Personas", color = palette.text, fontSize = 29.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-1).sp)
+            Text("Personas", color = palette.text, fontFamily = Serif, fontSize = 34.sp, fontWeight = FontWeight.Normal, letterSpacing = (-0.4).sp)
             Text(
                 "A persona sets the system prompt and sampling temperature for every reply in all chats. Switching mid-chat changes the next answer, not the history.",
-                color = palette.muted, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 4.dp),
+                color = palette.muted, fontSize = 13.5.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 5.dp),
             )
             Spacer(Modifier.height(14.dp))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Personas.all.forEach { p ->
                     val on = p.id == vm.persona.id
-                    val shape = RoundedCornerShape(16.dp)
+                    val shape = CardShape
                     Column(
                         Modifier.fillMaxWidth().clip(shape)
-                            .background(if (on) palette.accent.copy(alpha = .11f) else palette.raised)
-                            .border(1.dp, if (on) palette.accent.copy(alpha = .5f) else palette.border.copy(alpha = .4f), shape)
+                            .background(if (on) palette.tint.copy(alpha = .12f) else palette.raised.copy(alpha = .7f))
                             .clickable(role = Role.Button) { vm.selectPersona(p.id); onClose() }
-                            .padding(14.dp),
+                            .padding(16.dp),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(p.name, color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            Text(p.name, color = palette.text, fontSize = 16.5.sp, fontWeight = FontWeight.SemiBold)
                             if (on) {
                                 Spacer(Modifier.width(8.dp))
-                                Text("SELECTED", color = palette.accent, fontFamily = Mono, fontSize = 8.sp, letterSpacing = 1.sp)
+                                Text(
+                                    "Selected", color = palette.onAccent, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.clip(CircleShape).background(palette.tint).padding(horizontal = 9.dp, vertical = 4.dp),
+                                )
                             }
                             Spacer(Modifier.weight(1f))
                             Text(
-                                String.format(Locale.US, "TEMP %.2f", p.temperature), color = palette.muted,
-                                fontFamily = Mono, fontSize = 9.sp, letterSpacing = .4.sp,
+                                String.format(Locale.US, "Temp %.2f", p.temperature), color = palette.muted,
+                                fontSize = 11.5.sp,
                             )
                         }
-                        Text(p.tagline, color = palette.muted, fontSize = 12.5.sp, modifier = Modifier.padding(top = 2.dp))
+                        Text(p.tagline, color = palette.muted, fontSize = 13.sp, modifier = Modifier.padding(top = 3.dp))
                         Text(
-                            p.systemPrompt, color = palette.muted.copy(alpha = .72f), fontSize = 11.sp, lineHeight = 16.sp,
-                            fontStyle = FontStyle.Italic, modifier = Modifier.padding(top = 6.dp),
+                            p.systemPrompt, color = palette.muted.copy(alpha = .8f), fontSize = 12.sp, lineHeight = 18.sp,
+                            fontStyle = FontStyle.Italic, modifier = Modifier.padding(top = 8.dp),
                         )
                     }
                 }
             }
             Text(
                 "Temperature is clamped between 0 and 1.5 on device. Lower is steadier; higher is more varied and more likely to drift.",
-                color = palette.muted, fontSize = 10.5.sp, lineHeight = 15.sp, modifier = Modifier.padding(top = 12.dp),
+                color = palette.muted, fontSize = 11.5.sp, lineHeight = 16.5.sp, modifier = Modifier.padding(top = 14.dp),
             )
         }
     }
@@ -1455,19 +1450,20 @@ internal fun PersonasSheet(vm: ChatStore, onClose: () -> Unit, palette: Palette)
 internal fun AboutDialog(onClose: () -> Unit, palette: Palette) {
     AlertDialog(
         onDismissRequest = onClose,
+        shape = DialogShape,
         containerColor = palette.surface, titleContentColor = palette.text, textContentColor = palette.muted,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(palette.accent.copy(alpha = .14f)),
+                    Modifier.size(46.dp).clip(RoundedCornerShape(16.dp)).background(palette.tint.copy(alpha = .14f)),
                     contentAlignment = Alignment.Center,
-                ) { Mark(Modifier.size(28.dp), palette.accent) }
+                ) { Mark(Modifier.size(29.dp), palette.tint) }
                 Spacer(Modifier.width(12.dp))
                 Column {
-                    Text("Dæmon.Local", fontWeight = FontWeight.Bold, fontSize = 19.sp, letterSpacing = (-0.5).sp)
+                    Text("Dæmon.Local", fontWeight = FontWeight.SemiBold, fontSize = 20.sp, letterSpacing = (-0.3).sp)
                     Text(
-                        "VERSION $APP_VERSION  /  ON DEVICE", fontFamily = Mono, fontSize = 8.5.sp,
-                        letterSpacing = 1.1.sp, color = palette.muted,
+                        "Version $APP_VERSION · on device", fontSize = 11.5.sp,
+                        color = palette.muted, modifier = Modifier.padding(top = 1.dp),
                     )
                 }
             }
@@ -1476,14 +1472,14 @@ internal fun AboutDialog(onClose: () -> Unit, palette: Palette) {
             Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 Text(
                     "A pocket-sized local model runner with a private vault. Your prompts, chats, vault documents, and imported GGUF files stay in this app’s private storage.",
-                    fontSize = 13.sp, lineHeight = 19.sp,
+                    fontSize = 13.5.sp, lineHeight = 20.sp,
                 )
                 AboutLine("No internet permission", "Nothing is uploaded, synced, or downloaded by the app.", palette)
                 AboutLine("Runs on CPU", "Inference is powered by a pinned llama.cpp build.", palette)
                 AboutLine("Bring your own model", "Import a text Instruct GGUF; no weights are bundled.", palette)
                 Text(
                     "llama.cpp is MIT licensed. See third_party/llama.cpp.LICENSE in the source tree.",
-                    fontFamily = Mono, fontSize = 9.sp, lineHeight = 14.sp, color = palette.muted.copy(alpha = .8f),
+                    fontSize = 11.sp, lineHeight = 16.sp, color = palette.muted.copy(alpha = .85f),
                 )
             }
         },
@@ -1496,11 +1492,11 @@ internal fun AboutDialog(onClose: () -> Unit, palette: Palette) {
 @Composable
 private fun AboutLine(title: String, body: String, palette: Palette) {
     Row(verticalAlignment = Alignment.Top) {
-        Box(Modifier.padding(top = 5.dp).size(5.dp).background(palette.accent, CircleShape))
-        Spacer(Modifier.width(8.dp))
+        Box(Modifier.padding(top = 6.dp).size(5.dp).background(palette.tint, CircleShape))
+        Spacer(Modifier.width(9.dp))
         Column {
-            Text(title, color = palette.text, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-            Text(body, color = palette.muted, fontSize = 11.5.sp, lineHeight = 16.sp)
+            Text(title, color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(body, color = palette.muted, fontSize = 12.sp, lineHeight = 17.sp)
         }
     }
 }
@@ -1513,6 +1509,7 @@ internal fun SettingsSheet(vm: ChatStore, onClose: () -> Unit, palette: Palette)
     var confirmWipe by remember { mutableStateOf(false) }
     ModalBottomSheet(
         onDismissRequest = onClose,
+        shape = ModalSheetShape,
         containerColor = palette.surface,
         contentColor = palette.text,
         scrimColor = palette.scrim,
@@ -1521,34 +1518,33 @@ internal fun SettingsSheet(vm: ChatStore, onClose: () -> Unit, palette: Palette)
     ) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()
-                .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+                .padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
         ) {
-            KickerFlag("ON-DEVICE CONTROLS", palette, accent = true)
+            KickerFlag("On-device controls", palette, accent = true)
             Spacer(Modifier.height(10.dp))
-            Text("Settings", color = palette.text, fontSize = 29.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-1).sp)
+            Text("Settings", color = palette.text, fontFamily = Serif, fontSize = 34.sp, fontWeight = FontWeight.Normal, letterSpacing = (-0.4).sp)
             Text(
                 "Everything here stays on this phone. Nothing is uploaded and the app has no internet permission.",
-                color = palette.muted, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 4.dp),
+                color = palette.muted, fontSize = 13.5.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 5.dp),
             )
 
             SectionLabel("PRIVACY", palette)
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(palette.bg.copy(alpha = .55f))
-                    .border(1.dp, palette.border.copy(alpha = .55f), RoundedCornerShape(16.dp)).padding(14.dp),
+                Modifier.fillMaxWidth().clip(CardShape).background(palette.raised.copy(alpha = .6f)).padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("Screen privacy", color = palette.text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Screen privacy", color = palette.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
                     Text(
                         "Blocks screenshots and screen recording of Dæmon.Local with Android's secure-window flag. It does not change what the app stores.",
-                        color = palette.muted, fontSize = 11.sp, lineHeight = 16.sp,
+                        color = palette.muted, fontSize = 12.sp, lineHeight = 17.sp,
                         modifier = Modifier.padding(top = 3.dp, end = 8.dp),
                     )
                 }
                 Switch(
                     checked = vm.screenPrivacy, onCheckedChange = { vm.changeScreenPrivacy(it) },
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = palette.onAccent, checkedTrackColor = palette.accent,
+                        checkedThumbColor = palette.onAccent, checkedTrackColor = palette.tint,
                         uncheckedThumbColor = palette.muted, uncheckedTrackColor = palette.raised,
                         uncheckedBorderColor = palette.border,
                     ),
@@ -1558,11 +1554,11 @@ internal fun SettingsSheet(vm: ChatStore, onClose: () -> Unit, palette: Palette)
             SectionLabel("DIAGNOSTICS", palette)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Copy diagnostics", color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Copy diagnostics", color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     Text(
                         "Device readings, engine choice, model test results, vault passage counts, and item counts. No chats, prompts, note text, or document text.",
-                        color = palette.muted, fontSize = 11.sp, lineHeight = 16.sp,
-                        modifier = Modifier.padding(top = 2.dp, end = 8.dp),
+                        color = palette.muted, fontSize = 12.sp, lineHeight = 17.sp,
+                        modifier = Modifier.padding(top = 3.dp, end = 8.dp),
                     )
                 }
                 SheetPill("Copy", palette, accent = true) {
@@ -1579,28 +1575,28 @@ internal fun SettingsSheet(vm: ChatStore, onClose: () -> Unit, palette: Palette)
 
             SectionLabel("LOCAL DATA", palette)
             Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(palette.warn.copy(alpha = .07f))
-                    .border(1.dp, palette.warn.copy(alpha = .4f), RoundedCornerShape(16.dp)).padding(14.dp),
+                Modifier.fillMaxWidth().clip(CardShape).background(palette.warn.copy(alpha = .09f)).padding(16.dp),
             ) {
-                Text("Wipe all local data", color = palette.text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                Text("Wipe all local data", color = palette.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
                 Text(
                     "Removes chats, notes, vault documents and their search passages, drafts, imported models and their private copies, test results, and settings. This cannot be undone.",
-                    color = palette.muted, fontSize = 11.5.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 3.dp),
+                    color = palette.muted, fontSize = 12.5.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 3.dp),
                 )
-                Spacer(Modifier.height(9.dp))
+                Spacer(Modifier.height(10.dp))
                 SheetPill("Wipe everything", palette, enabled = vm.busy == null && !vm.isGenerating) { confirmWipe = true }
             }
 
             Text(
                 "Dæmon.Local v$APP_VERSION · no account · no cloud · llama.cpp (MIT) is packaged as native code. Source and licenses: see the repository.",
-                color = palette.muted, fontFamily = Mono, fontSize = 8.5.sp, lineHeight = 13.sp,
-                modifier = Modifier.padding(top = 16.dp),
+                color = palette.muted, fontSize = 11.sp, lineHeight = 16.sp,
+                modifier = Modifier.padding(top = 18.dp),
             )
         }
     }
     if (confirmWipe) {
         AlertDialog(
             onDismissRequest = { confirmWipe = false },
+            shape = DialogShape,
             containerColor = palette.surface, titleContentColor = palette.text, textContentColor = palette.muted,
             title = { Text("Wipe everything?") },
             text = { Text("This removes every chat, note, vault document and its search passages, draft, imported model, test result, and setting from this phone. Original files in your Downloads are not touched. This cannot be undone.") },

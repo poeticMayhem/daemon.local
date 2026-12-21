@@ -133,7 +133,7 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
     var activeId by mutableStateOf(prefs.getString("activeChat", null) ?: chats.firstOrNull()?.id ?: ""); private set
     var messages by mutableStateOf(activeChat()?.messages ?: emptyList()); private set
     var persona by mutableStateOf(Personas.byId(prefs.getString("persona", "daemon"))); private set
-    var theme by mutableStateOf(runCatching { AppTheme.valueOf(prefs.getString("theme", AppTheme.OCEAN.name) ?: "OCEAN") }.getOrDefault(AppTheme.OCEAN)); private set
+    var theme by mutableStateOf(runCatching { AppTheme.valueOf(prefs.getString("theme", AppTheme.BITMAP.name) ?: "BITMAP") }.getOrDefault(AppTheme.BITMAP)); private set
     var onboarded by mutableStateOf(prefs.getBoolean("onboarded", false)); private set
     var replayingOnboarding by mutableStateOf(false); private set
     var busy by mutableStateOf<String?>(null); private set
@@ -867,7 +867,7 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
                 notes = emptyList(); documents = emptyList(); vaultCache = null
                 verifications = emptyMap(); drafts = emptyMap()
                 onboarded = false; replayingOnboarding = false; screenPrivacy = false
-                context = 2048; persona = Personas.byId("daemon"); theme = AppTheme.OCEAN
+                context = 2048; persona = Personas.byId("daemon"); theme = AppTheme.BITMAP
                 lastLoadMs = null; resetRunStats(); error = null
                 device = AndroidProbe.probe(getApplication())
             } catch (e: Exception) { error = e.message ?: "Could not wipe local data." }
