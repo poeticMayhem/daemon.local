@@ -1,0 +1,6 @@
+// BERT uncased WordPiece tokenizer for the explicitly supported MiniLM pack.
+export function vocabulary(text){const map=new Map(text.trimEnd().split(/\r?\n/).map((t,i)=>[t,i]));for(const t of ['[PAD]','[UNK]','[CLS]','[SEP]'])if(!map.has(t))throw Error('Invalid BERT vocabulary');return map;}
+export function encode(text,vocab,max=256){const ids=[vocab.get('[CLS]')],unk=vocab.get('[UNK]');const words=text.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().match(/[\p{Script=Han}]|[\p{L}\p{N}]+|[^\s\p{L}\p{N}]/gu)||[];
+ for(const word of words){let pieces=[];if(word.length>100)pieces=[unk];else{let start=0;while(start<word.length){let end=word.length,id;while(end>start){id=vocab.get((start?'##':'')+word.slice(start,end));if(id!==undefined)break;end--;}if(id===undefined){pieces=[unk];break;}pieces.push(id);start=end;}}for(const id of pieces){if(ids.length>=max-1)break;ids.push(id);}if(ids.length>=max-1)break;}
+ ids.push(vocab.get('[SEP]'));return ids;}
+export function meanPool(raw,seq,dim,mask){const out=new Float32Array(dim);let count=0;for(let i=0;i<seq;i++){if(!mask[i])continue;count++;for(let d=0;d<dim;d++)out[d]+=raw[i*dim+d];}let norm=0;for(let d=0;d<dim;d++){out[d]/=Math.max(1,count);norm+=out[d]*out[d];}norm=Math.sqrt(norm)||1;for(let d=0;d<dim;d++)out[d]/=norm;return out;}

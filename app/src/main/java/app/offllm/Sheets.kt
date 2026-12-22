@@ -1313,6 +1313,7 @@ internal fun NotesSheet(
                             Modifier.fillMaxWidth().clip(shape).background(palette.raised.copy(alpha = .68f)).padding(horizontal = 16.dp, vertical = 13.dp),
                         ) {
                             Text(note.text, color = palette.text, fontSize = 14.sp, lineHeight = 21.sp)
+                            TextButton(onClick = { vm.toggleMemory(note.id) }) { Text(if(note.remembered) "● Remembered · forget" else "◯ Use as memory", color = palette.tint, fontSize = 12.sp) }
                             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(timeAgo(note.updatedAt), color = palette.muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
                                 Text(

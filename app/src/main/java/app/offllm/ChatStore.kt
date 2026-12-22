@@ -122,10 +122,19 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("offllm", 0)
     private val modelsDir = File(app.filesDir, "models").apply { mkdirs() }
     private val vaultDir = File(app.filesDir, "vault").apply { mkdirs() }
+    private val semanticDir = File(vaultDir, "semantic")
+    private var semanticRunner: SemanticRunner? = null
+    var semanticReady by mutableStateOf(false); private set
+    var semanticCached by mutableStateOf(File(semanticDir, "model_quantized.onnx").isFile && File(semanticDir, "vocab.txt").isFile); private set
+    var semanticStatus by mutableStateOf("Keyword search works without an embedding model."); private set
     private val work = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
     private var handle = 0L
     private var closed = false
     private var vaultCache: List<VaultChunk>? = null
+    private var searchIndex: VaultRetrieval.Index? = null
+    var vaultScope by mutableStateOf(prefs.getString("vaultScope", "") ?: ""); private set
+    var vaultGrounded by mutableStateOf(prefs.getBoolean("vaultGrounded", false)); private set
+    var vaultSearchResults by mutableStateOf<List<VaultHit>>(emptyList()); private set
 
     var models by mutableStateOf(readModels()); private set
     var current by mutableStateOf<Weight?>(null); private set
@@ -320,13 +329,13 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
         val a = JSONArray(prefs.getString("notes", "[]"))
         List(a.length()) { i ->
             val x = a.getJSONObject(i)
-            Note(x.getString("id"), x.getString("text"), x.optLong("updatedAt", 0L))
+            Note(x.getString("id"), x.getString("text"), x.optLong("updatedAt", 0L), x.optBoolean("remembered", false))
         }.filter { it.id.matches(Regex("[a-f0-9-]{36}")) && it.text.isNotBlank() }
     }.getOrDefault(emptyList())
 
     private fun persistNotes() {
         val a = JSONArray()
-        notes.forEach { a.put(JSONObject().put("id", it.id).put("text", it.text).put("updatedAt", it.updatedAt)) }
+        notes.forEach { a.put(JSONObject().put("id", it.id).put("text", it.text).put("updatedAt", it.updatedAt).put("remembered", it.remembered)) }
         prefs.edit().putString("notes", a.toString()).apply()
     }
 
@@ -343,6 +352,7 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
                 updatedAt = x.optLong("updatedAt", 0L),
                 charCount = x.optInt("chars", 0),
                 chunkCount = x.optInt("chunks", 0),
+                collection = x.optString("collection", "General"),
             )
         }.filter {
             it.id.matches(Regex("[a-f0-9-]{36}")) && it.chunkCount > 0 && vaultFile(it.id).isFile
@@ -354,7 +364,7 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
         documents.forEach { d ->
             a.put(
                 JSONObject().put("id", d.id).put("title", d.title).put("filename", d.filename)
-                    .put("updatedAt", d.updatedAt).put("chars", d.charCount).put("chunks", d.chunkCount),
+                    .put("updatedAt", d.updatedAt).put("chars", d.charCount).put("chunks", d.chunkCount).put("collection", d.collection),
             )
         }
         prefs.edit().putString("vaultDocs", a.toString()).apply()
@@ -373,7 +383,9 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
                     val section = if (c.has("section") && !c.isNull("section")) {
                         c.optString("section", "").ifBlank { null }
                     } else null
-                    out.add(VaultChunk(doc.id, doc.title, doc.filename, c.optInt("index", i), section, content))
+                    val indexJson = if(root.optInt("indexVersion",0)==1) c.optJSONObject("terms") else null
+                    val indexed = indexJson?.let { obj -> obj.keys().asSequence().associateWith { key -> obj.optInt(key) }.filterValues { it > 0 } }
+                    out.add(VaultChunk(doc.id, doc.title, doc.filename, c.optInt("index", i), section, content, doc.collection, indexed))
                 }
             }
         }
@@ -383,12 +395,14 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
     private fun persistVaultChunks(doc: VaultDocument, chunks: List<VaultChunk>) {
         vaultDir.mkdirs()
         val arr = JSONArray()
-        chunks.forEach { c ->
-            val x = JSONObject().put("index", c.index).put("content", c.content)
+        VaultRetrieval.index(chunks).entries.forEach { indexed ->
+            val c = indexed.chunk
+            val terms = JSONObject(); indexed.frequencies.forEach { (term,count) -> terms.put(term,count) }
+            val x = JSONObject().put("index", c.index).put("content", c.content).put("terms",terms)
             c.section?.let { x.put("section", it) }
             arr.put(x)
         }
-        val root = JSONObject().put("id", doc.id).put("chunks", arr)
+        val root = JSONObject().put("id", doc.id).put("indexVersion",1).put("chunks", arr)
         val tmp = File(vaultDir, doc.id + ".part")
         val target = vaultFile(doc.id)
         try {
@@ -399,7 +413,7 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun readVaultDocument(uri: Uri): Pair<VaultDocument, List<VaultChunk>> {
+    private fun readVaultDocument(uri: Uri, collection: String): Pair<VaultDocument, List<VaultChunk>> {
         val resolver = getApplication<Application>().contentResolver
         var name = "document.txt"
         var predicted = -1L
@@ -411,11 +425,12 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
         }
         name = name.replace(Regex("[\\r\\n\\t]"), " ").trim().take(160).ifBlank { "document.txt" }
         val ext = name.substringAfterLast('.', "").lowercase()
-        if (ext != "txt" && ext != "md" && ext != "markdown") {
-            throw IOException("Choose a .txt or .md file. PDF, Office, and binary files are not supported in this build.")
+        if (ext !in setOf("txt", "md", "markdown", "csv", "json", "jsonl", "log", "yaml", "yml", "xml", "html", "css", "js", "jsx", "ts", "tsx", "py", "kt", "java", "swift", "go", "rs", "c", "cpp", "h", "hpp", "sh", "sql", "toml", "ini", "pdf")) {
+            throw IOException("Choose a PDF, supported text, code or data file. Office and binary files are not supported.")
         }
-        if (predicted > VaultLimits.MAX_DOCUMENT_BYTES) {
-            throw IOException("This document is larger than 2 MB. Split it into smaller text files first.")
+        val byteLimit = if (ext == "pdf") 20_000_000 else VaultLimits.MAX_DOCUMENT_BYTES
+        if (predicted > byteLimit) {
+            throw IOException("Document exceeds the file size limit (2 MB text / 20 MB PDF).")
         }
         val out = ByteArrayOutputStream()
         val input = resolver.openInputStream(uri) ?: throw IOException("This file could not be opened.")
@@ -426,8 +441,8 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
                 val n = stream.read(buffer)
                 if (n <= 0) break
                 total += n
-                if (total > VaultLimits.MAX_DOCUMENT_BYTES) {
-                    throw IOException("This document is larger than 2 MB. Split it into smaller text files first.")
+                if (total > byteLimit) {
+                    throw IOException("Document exceeds the file size limit (2 MB text / 20 MB PDF).")
                 }
                 out.write(buffer, 0, n)
             }
@@ -436,7 +451,7 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
         val decoder = Charsets.UTF_8.newDecoder()
             .onMalformedInput(CodingErrorAction.REPORT)
             .onUnmappableCharacter(CodingErrorAction.REPORT)
-        val decoded = try {
+        val decoded = if (ext == "pdf") extractPdfText(out.toByteArray(), getApplication<Application>()) else try {
             decoder.decode(ByteBuffer.wrap(out.toByteArray())).toString()
         } catch (e: Exception) {
             throw IOException("This does not look like a UTF-8 text document.")
@@ -448,10 +463,11 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
         val title = name.substringBeforeLast('.').trim().take(80).ifBlank { "Document" }
         val chunks = VaultChunker.chunk(id, title, name, text)
         if (chunks.isEmpty()) throw IOException("No readable text was found in this document.")
-        return VaultDocument(id, title, name, System.currentTimeMillis(), text.length, chunks.size) to chunks
+        if (text.length > VaultLimits.MAX_DOCUMENT_BYTES) throw IOException("Extracted text exceeds 2 MB.")
+        return VaultDocument(id, title, name, System.currentTimeMillis(), text.length, chunks.size, collection) to chunks.map { it.copy(collection = collection) }
     }
 
-    fun importDocument(uri: Uri) {
+    fun importDocument(uri: Uri, rawCollection: String = "General") {
         if (busy != null || isGenerating || closed) return
         viewModelScope.launch {
             busy = "Reading document…"; error = null
@@ -461,7 +477,7 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
                     throw IOException("Vault is full: ${VaultLimits.MAX_DOCUMENTS} documents maximum. Delete one first.")
                 }
                 val pair = withContext(Dispatchers.IO) {
-                    val read = readVaultDocument(uri)
+                    val read = readVaultDocument(uri, rawCollection.trim().take(48).ifBlank { "General" })
                     if (existing.sumOf { it.charCount.toLong() } + read.first.charCount > VaultLimits.MAX_TOTAL_CHARS) {
                         throw IOException("Vault text limit reached. Delete a document before importing more.")
                     }
@@ -470,7 +486,7 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
                 }
                 documents = listOf(pair.first) + documents
                 persistDocuments()
-                vaultCache = null
+                vaultCache = null; searchIndex = null; vaultSearchResults = emptyList()
             } catch (e: Exception) {
                 error = e.message ?: "Could not import this document."
             } finally { busy = null }
@@ -488,8 +504,9 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
                     if (!file.delete() && file.exists()) throw IOException("Could not delete this document.")
                 }
                 documents = documents.filterNot { it.id == id }
+                if(vaultScope.isNotBlank() && documents.none { it.collection==vaultScope }) { vaultScope=""; prefs.edit().putString("vaultScope", "").apply() }
                 persistDocuments()
-                vaultCache = null
+                vaultCache = null; searchIndex = null; vaultSearchResults = emptyList()
             } catch (e: Exception) { error = e.message ?: "Could not remove document." }
             finally { busy = null }
         }
@@ -503,9 +520,118 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
             vaultCache = emptyList()
             return emptyList()
         }
-        val loaded = withContext(Dispatchers.IO) { readVaultChunks(docs) }
+        val loaded = withContext(Dispatchers.IO) {
+            val chunks = readVaultChunks(docs)
+            val missing = chunks.filter { it.indexedFrequencies == null }.map { it.documentId }.toSet()
+            // Migrate legacy chunk records once; an index write failure leaves readable original chunks.
+            for (doc in docs.filter { it.id in missing }) {
+                val pieces = chunks.filter { it.documentId == doc.id }
+                runCatching { persistVaultChunks(doc,pieces) }
+            }
+            chunks
+        }
         vaultCache = loaded
         return loaded
+    }
+
+    fun changeVaultScope(scope: String, grounded: Boolean) {
+        if (isGenerating || busy != null) return
+        vaultScope = scope; vaultGrounded = grounded
+        prefs.edit().putString("vaultScope", scope).putBoolean("vaultGrounded", grounded).apply()
+        vaultSearchResults = emptyList()
+    }
+
+    fun moveVaultDocument(id: String, target: String) {
+        if (busy != null || isGenerating) return
+        documents = documents.map { if (it.id == id) it.copy(collection = target.trim().take(48).ifBlank { "General" }) else it }
+        persistDocuments(); vaultCache = null; searchIndex = null; vaultSearchResults = emptyList()
+    }
+
+    private suspend fun indexedVault(): VaultRetrieval.Index {
+        searchIndex?.let { return it }
+        val chunks = vaultChunks()
+        return withContext(Dispatchers.Default) { VaultRetrieval.index(chunks) }.also { searchIndex = it }
+    }
+
+    fun importSemantic(uris: List<Uri>) {
+        if (busy != null || isGenerating || closed) return
+        viewModelScope.launch {
+            busy = "Validating MiniLM pack…"; error = null
+            try {
+                val app = getApplication<Application>()
+                val files = withContext(Dispatchers.IO) {
+                    val resolver=app.contentResolver
+                    val found=mutableMapOf<String,ByteArray>()
+                    for (uri in uris) {
+                        val name=resolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use { c -> if(c.moveToFirst()) c.getString(0) else null } ?: ""
+                        if(name !in setOf("model_quantized.onnx","vocab.txt")) continue
+                        val out=ByteArrayOutputStream();val max=if(name.endsWith(".onnx")) 35_000_000 else 500_000
+                        resolver.openInputStream(uri)?.use { input ->
+                            val buf=ByteArray(65536)
+                            while(true){val n=input.read(buf);if(n<0)break;if(out.size()+n>max)throw IOException("Unsupported pack size.");out.write(buf,0,n)}
+                        }?:throw IOException("Could not read pack.")
+                        found[name]=out.toByteArray()
+                    }
+                    val model=found["model_quantized.onnx"]?:throw IOException("Select model_quantized.onnx and vocab.txt together.")
+                    val vocab=found["vocab.txt"]?:throw IOException("Select model_quantized.onnx and vocab.txt together.")
+                    if(sha256(model)!=MINILM_MODEL_SHA||sha256(vocab)!=MINILM_VOCAB_SHA)throw IOException("Pack hash differs from the supported pinned MiniLM files.")
+                    semanticDir.mkdirs()
+                    File(semanticDir,"model_quantized.onnx").writeBytes(model)
+                    File(semanticDir,"vocab.txt").writeBytes(vocab)
+                    true
+                }
+                semanticCached=files; semanticStatus="Pack saved. Enable semantics when ready."
+            } catch(e:Exception){error=e.message?:"Pack import failed."}
+            finally{busy=null}
+        }
+    }
+
+    fun enableSemantic() {
+        if (busy!=null||isGenerating||closed||!semanticCached) return
+        viewModelScope.launch {
+            busy="Loading MiniLM locally…";error=null
+            try {
+                val ram=AndroidProbe.ram(getApplication())
+                if (ram.lowMemory || ram.availMb in 1..511) throw IOException("Not enough free RAM for semantic mode. Keyword search is available.")
+                val runner=withContext(Dispatchers.Default) {
+                    val model=File(semanticDir,"model_quantized.onnx");val vocab=File(semanticDir,"vocab.txt")
+                    require(sha256(model.readBytes())==MINILM_MODEL_SHA && sha256(vocab.readBytes())==MINILM_VOCAB_SHA) { "Cached MiniLM pack hash mismatch." }
+                    val newRunner=SemanticRunner(model,vocab)
+                    try { newRunner.embed("Local semantic search");newRunner } catch(e:Throwable){newRunner.close();throw e}
+                }
+                semanticRunner?.close();semanticRunner=runner;semanticReady=true;semanticStatus="Hybrid search active. First search builds the semantic index."
+            }catch(e:Throwable){semanticStatus="Keyword fallback: "+(e.message?:"MiniLM unavailable");semanticReady=false;semanticRunner?.close();semanticRunner=null}
+            finally{busy=null}
+        }
+    }
+
+    fun disableSemantic(remove: Boolean = false) {
+        if(busy!=null||isGenerating) return
+        semanticRunner?.close();semanticRunner=null;semanticReady=false;semanticStatus="Keyword search active."
+        if(remove){semanticDir.deleteRecursively();semanticCached=false}
+    }
+
+    private suspend fun rankVault(index: VaultRetrieval.Index, query: String, limit: Int): List<VaultHit> {
+        val runner=semanticRunner
+        return if(runner!=null) {
+            try {
+                val ram=AndroidProbe.ram(getApplication())
+                if(ram.lowMemory||ram.availMb in 1..255)throw IOException("Low memory")
+                withContext(Dispatchers.Default){runner.rank(index,query,vaultScope,limit)}
+            } catch(e:CancellationException){throw e} catch(e:Exception){semanticStatus="Keyword fallback: "+(e.message?:"semantic search unavailable");withContext(Dispatchers.Default){index.rank(query,vaultScope,limit)}}
+        } else withContext(Dispatchers.Default) { index.rank(query,vaultScope,limit) }
+    }
+
+    fun searchVault(query: String) {
+        if (busy != null || isGenerating || closed) return
+        viewModelScope.launch {
+            busy = "Searching local index…"; error = null
+            try {
+                val index = indexedVault()
+                vaultSearchResults = rankVault(index, query, 8)
+            } catch (e: Exception) { error = e.message ?: "Search failed" }
+            finally { busy = null }
+        }
     }
 
     private fun readDrafts(): Map<String, String> = runCatching {
@@ -555,6 +681,10 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
         persistNotes()
     }
 
+    fun toggleMemory(id: String) {
+        notes = notes.map { if (it.id==id) it.copy(remembered=!it.remembered) else it }
+        persistNotes()
+    }
     fun deleteNote(id: String) {
         notes = notes.filterNot { it.id == id }
         persistNotes()
@@ -868,6 +998,7 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             busy = "Wiping local data…"
             try {
+                semanticRunner?.close(); semanticRunner=null; semanticReady=false
                 val old = handle
                 handle = 0
                 current = null; trainedLimit = 0; contextSnapshot = null
@@ -875,16 +1006,16 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
                     if (old != 0L) NativeEngine.close(old)
                     val files = (modelsDir.listFiles() ?: throw IOException("Cannot list private models.")).toList() +
                         (vaultDir.listFiles() ?: throw IOException("Cannot list private vault.")).toList()
-                    val failed = files.filter { !it.delete() && it.exists() }
+                    val failed = files.filter { !it.deleteRecursively() && it.exists() }
                     if (failed.isNotEmpty()) throw IOException("Some private files could not be deleted. Retry the wipe.")
                 }
                 draftPersist?.cancel()
                 prefs.edit().clear().apply()
                 models = emptyList(); chats = emptyList(); activeId = ""; messages = emptyList()
-                notes = emptyList(); documents = emptyList(); vaultCache = null
+                notes = emptyList(); documents = emptyList(); vaultCache = null; searchIndex = null; vaultSearchResults = emptyList(); semanticRunner?.close(); semanticRunner=null; semanticReady=false; semanticCached=false; semanticStatus="Keyword search active."
                 verifications = emptyMap(); drafts = emptyMap()
                 onboarded = false; replayingOnboarding = false; screenPrivacy = false
-                context = 2048; persona = Personas.byId("daemon"); theme = AppTheme.BITMAP
+                context = 2048; vaultScope=""; vaultGrounded=false; persona = Personas.byId("daemon"); theme = AppTheme.BITMAP
                 lastLoadMs = null; resetRunStats(); error = null
                 device = AndroidProbe.probe(getApplication())
             } catch (e: Exception) { error = e.message ?: "Could not wipe local data." }
@@ -1052,12 +1183,9 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
             try {
                 var retrieved: RetrievedContext? = null
                 try {
-                    val chunks = vaultChunks()
-                    if (chunks.isNotEmpty()) {
-                        retrieved = withContext(Dispatchers.Default) {
-                            val hits = VaultRetrieval.retrieve(chunks, prompt)
-                            VaultRetrieval.contextFor(hits, size)
-                        }
+                    val index = indexedVault()
+                    if (index.size > 0) {
+                        retrieved = VaultRetrieval.contextFor(rankVault(index, prompt, 4), size)
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -1065,7 +1193,12 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
                     error = "Vault search failed: ${e.message ?: "unknown error"}"
                 }
                 if (stopping) return@launch
-                val series = ChatRules.promptFor(base, prompt, systemPrompt, retrieved?.promptBlock.orEmpty())
+                if (vaultGrounded && retrieved == null) {
+                    replaceActiveMessages((messages + Entry("assistant", "No matching evidence in the selected vault collection. No model answer was generated. Try a different query or import a relevant document.")).takeLast(80), null)
+                    return@launch
+                }
+                val scopedSystem = if(vaultGrounded) systemPrompt + "\nAnswer only from the retrieved source excerpts. If they do not support the answer, say so." else systemPrompt + approvedMemory(notes,size)
+                val series = ChatRules.promptFor(base, prompt, scopedSystem, retrieved?.promptBlock.orEmpty())
                 val citations = retrieved?.citations.orEmpty()
                 val guard = launch {
                     while (isActive) {
@@ -1131,6 +1264,7 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        semanticRunner?.close(); semanticRunner = null
         closed = true
         persistDrafts()
         val old = handle

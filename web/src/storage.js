@@ -46,7 +46,7 @@ export async function saveModel(model){
  let errors=[];for(const [write,clear,name] of [[writeOpfs,[clearChunks,()=>caches.delete(CACHE)],'OPFS'],[writeChunks,[clearOpfs,()=>caches.delete(CACHE)],'IndexedDB chunks'],[writeCache,[clearOpfs,clearChunks],'Cache Storage']]){try{await write(model);for(const del of clear)await del().catch(()=>{});return name;}catch(e){errors.push(name+': '+(e.message||e.name));}}throw Error(errors.join('; '));
 }
 export async function deleteModel(){const failures=[];for(const clear of [clearOpfs,clearChunks,()=>caches.delete(CACHE)])try{await clear()}catch(e){failures.push(e);}if(failures.length)throw failures[0];}
-export const initialState=()=>({chats:[{id:crypto.randomUUID(),title:'New chat',messages:[]}],notes:[],docs:[],active:null,theme:'dark',ctx:2048,mode:'auto'});
+export const initialState=()=>({chats:[{id:crypto.randomUUID(),title:'New chat',messages:[]}],notes:[],docs:[],active:null,theme:'dark',ctx:2048,mode:'auto',vaultScope:'',grounded:false});
 export function readState(){try{const s=JSON.parse(localStorage.getItem(STATE_KEY)||'null');if(s&&Array.isArray(s.chats)&&Array.isArray(s.notes))return {...initialState(),...s};}catch{}return initialState();}
 export function writeState(state){localStorage.setItem(STATE_KEY,JSON.stringify(state));}
 export function makeBackup(state){return {format:'daemon.local.web.v1',date:new Date().toISOString(),chats:state.chats,notes:state.notes,docs:state.docs};}

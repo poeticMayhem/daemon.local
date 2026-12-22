@@ -1,0 +1,2 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {memoryBlock} from '../src/memory.js';
+test('memory only uses explicit cards and never enters grounded mode',()=>{const notes=[{text:'private unselected'},{text:'preferred Rust',remembered:true}];assert.match(memoryBlock(notes,2048),/preferred Rust/);assert.doesNotMatch(memoryBlock(notes,2048),/private unselected/);assert.equal(memoryBlock(notes,2048,true),'');});

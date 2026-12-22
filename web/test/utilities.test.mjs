@@ -1,0 +1,3 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {calculate,transform} from '../src/utilities.js';
+test('calculator precedence and validation',()=>{assert.equal(calculate('(42+8)/5'),'10');assert.equal(calculate('-3*2+7'),'1');assert.throws(()=>calculate('1/0'));assert.throws(()=>calculate('alert(1)'));});
+test('JSON and text statistics always deterministic',()=>{assert.equal(transform('json','{"answer":42}'),'{\n  "answer": 42\n}');assert.deepEqual(JSON.parse(transform('stats','hello world')), {characters:11,words:2,lines:1,utf8Bytes:11});assert.throws(()=>transform('json','bad'));});

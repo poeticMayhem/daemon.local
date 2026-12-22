@@ -12,8 +12,8 @@ android {
         applicationId = "app.offllm"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.6.1"
+        versionCode = 10
+        versionName = "0.7.0"
         testInstrumentationRunner = "app.offllm.OffllmProbe"
         ndk { abiFilters.addAll(listOf("arm64-v8a", "x86_64")) }
     }
@@ -39,5 +39,7 @@ dependencies {
     implementation("androidx.compose.foundation:foundation:1.7.8")
     implementation("androidx.compose.material3:material3:1.3.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
     testImplementation("junit:junit:4.13.2")
 }

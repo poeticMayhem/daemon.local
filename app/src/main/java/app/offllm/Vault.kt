@@ -12,6 +12,7 @@ data class VaultDocument(
     val updatedAt: Long,
     val charCount: Int,
     val chunkCount: Int,
+    val collection: String = "General",
 )
 
 data class VaultChunk(
@@ -21,6 +22,8 @@ data class VaultChunk(
     val index: Int,
     val section: String?,
     val content: String,
+    val collection: String = "General",
+    val indexedFrequencies: Map<String, Int>? = null,
 )
 
 data class MessageCitation(
@@ -160,7 +163,7 @@ object VaultChunker {
     }
 
     fun chunk(documentId: String, title: String, filename: String, text: String): List<VaultChunk> {
-        val markdown = filename.endsWith(".md", true) || filename.endsWith(".markdown", true)
+        val markdown = filename.endsWith(".md", true) || filename.endsWith(".markdown", true) || filename.endsWith(".pdf", true)
         val out = mutableListOf<VaultChunk>()
         for ((section, raw) in sections(text, markdown)) {
             val body = clean(raw)
@@ -244,46 +247,44 @@ object VaultRetrieval {
 
     private data class Candidate(val hit: VaultHit, val terms: Set<String>)
 
-    fun retrieve(
-        chunks: List<VaultChunk>,
-        query: String,
-        topK: Int = VaultLimits.TOP_K,
-        minScore: Double = VaultLimits.MIN_SCORE,
-        lambdaMmr: Double = LAMBDA_MMR,
-    ): List<VaultHit> {
-        if (chunks.isEmpty() || topK <= 0) return emptyList()
+    data class IndexedChunk(val chunk: VaultChunk, val frequencies: Map<String, Int>, val length: Int)
+
+    class Index(val entries: List<IndexedChunk>) {
+        val size get() = entries.size
+        fun rank(query: String, collection: String = "", topK: Int = VaultLimits.TOP_K): List<VaultHit> =
+            rankIndexed(if (collection.isBlank()) entries else entries.filter { it.chunk.collection == collection }, query, topK)
+    }
+
+    fun index(chunks: List<VaultChunk>): Index = Index(chunks.map { chunk ->
+        val frequencies = chunk.indexedFrequencies ?: tokenize(searchText(chunk)).groupingBy { it }.eachCount()
+        IndexedChunk(chunk, frequencies, frequencies.values.sum())
+    })
+
+    fun retrieve(chunks: List<VaultChunk>, query: String, topK: Int = VaultLimits.TOP_K,
+                 minScore: Double = VaultLimits.MIN_SCORE, lambdaMmr: Double = LAMBDA_MMR): List<VaultHit> =
+        rankIndexed(index(chunks).entries, query, topK, minScore, lambdaMmr)
+
+    private fun rankIndexed(entries: List<IndexedChunk>, query: String, topK: Int,
+                            minScore: Double = VaultLimits.MIN_SCORE, lambdaMmr: Double = LAMBDA_MMR): List<VaultHit> {
+        if (entries.isEmpty() || topK <= 0) return emptyList()
         val queryTerms = tokenize(query).filterNot { it in stopwords }.distinct().take(VaultLimits.MAX_QUERY_TERMS)
         if (queryTerms.isEmpty()) return emptyList()
-        val queryIndex = HashMap<String, Int>()
-        queryTerms.forEachIndexed { index, term -> queryIndex[term] = index }
-        val n = chunks.size
-        val counts = Array(n) { IntArray(queryTerms.size) }
-        val lengths = IntArray(n)
-        val containing = IntArray(queryTerms.size)
-        for (i in chunks.indices) {
-            val terms = tokenize(searchText(chunks[i]))
-            lengths[i] = terms.size
-            for (term in terms) {
-                val q = queryIndex[term] ?: continue
-                if (counts[i][q] == 0) containing[q]++
-                counts[i][q]++
-            }
-        }
-        val average = lengths.sum().toDouble() / n.coerceAtLeast(1)
+        val n = entries.size
+        val average = entries.sumOf { it.length }.toDouble() / n
+        val df = queryTerms.associateWith { term -> entries.count { it.frequencies.containsKey(term) } }
         val scored = ArrayList<VaultHit>()
-        for (i in chunks.indices) {
+        for (entry in entries) {
             var raw = 0.0
-            for (j in queryTerms.indices) {
-                val tf = counts[i][j]
-                if (tf == 0) continue
-                val df = containing[j]
-                val idf = ln(1 + ((n - df + 0.5) / (df + 0.5)))
-                val denominator = tf + K1 * (1 - B + B * lengths[i] / max(1.0, average))
+            for (term in queryTerms) {
+                val tf = entry.frequencies[term] ?: continue
+                val containing = df[term] ?: 0
+                val idf = ln(1 + ((n - containing + 0.5) / (containing + 0.5)))
+                val denominator = tf + K1 * (1 - B + B * entry.length / max(1.0, average))
                 raw += idf * (tf * (K1 + 1)) / denominator
             }
             if (raw <= 0.0) continue
             val score = 1 - exp(-raw)
-            if (score >= minScore) scored.add(VaultHit(chunks[i], score, score))
+            if (score >= minScore) scored.add(VaultHit(entry.chunk, score, score))
         }
         if (scored.isEmpty()) return emptyList()
         scored.sortWith(
@@ -293,7 +294,7 @@ object VaultRetrieval {
         )
         if (topK == 1 || scored.size == 1) return scored.take(topK)
         val candidates = scored.take(max(CANDIDATE_CAP, topK * 6)).map {
-            Candidate(it, tokenize(searchText(it.chunk)).toSet())
+            Candidate(it, entries.first { indexed -> indexed.chunk == it.chunk }.frequencies.keys)
         }
         val remaining = candidates.toMutableList()
         val selected = ArrayList<Candidate>()

@@ -586,7 +586,7 @@ object Advisor {
     }
 }
 
-data class Note(val id: String, val text: String, val updatedAt: Long = 0L)
+data class Note(val id: String, val text: String, val updatedAt: Long = 0L, val remembered: Boolean = false)
 
 object ChatExport {
     private fun stamp(now: Long) = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date(now))

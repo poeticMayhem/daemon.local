@@ -4,7 +4,11 @@
 
 The display name is **Dæmon.Local**; use `daemon.local` for the repository name. The hostname is a name, not a network endpoint the app connects to.
 
-Dæmon.Local is a native Android app for bringing your own text chat GGUF and running it on the device. It also keeps a private local vault of your TXT and Markdown notes for cited answers. It has no internet permission, cloud fallback, account, telemetry, bundled model weights, or embedding model.
+Dæmon.Local is a native Android app for bringing your own text chat GGUF and running it on the device. It also keeps a private local vault of your TXT and Markdown notes for cited answers. The Android app has no Internet permission, cloud fallback, account, telemetry or bundled model weights. The optional embedding pack is imported explicitly.
+
+## Vault 2.0 — Android 0.7.0 / Web 0.2.0
+
+**Useful without an LLM.** Search your own knowledge, inspect evidence, explicitly remember selected notes, and run deterministic utilities offline. Both clients support collections, text-layer PDF and code/data imports, indexed keyword search, optional local MiniLM hybrid retrieval, and grounded mode. No model weights are bundled. Read [the product guide and test evidence](docs/VAULT_2.md) for setup, safety limits and what still needs physical-device verification.
 
 ## 0.6.1 review fixes
 

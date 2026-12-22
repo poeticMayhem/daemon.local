@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.dp
 
 internal val Mono = FontFamily.Monospace
 internal val Serif = FontFamily.Serif
-internal const val APP_VERSION = "0.6.1"
+internal const val APP_VERSION = "0.7.0"
 
 internal val CardShape = RoundedCornerShape(24.dp)
 internal val SmallCardShape = RoundedCornerShape(20.dp)

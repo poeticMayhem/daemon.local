@@ -52,7 +52,7 @@ export function cleanBackup(data) {
   const docIds=new Map(),docs=(data.docs||[]).map(d=>{
     requireField(validRecord(d)&&typeof d.name==='string'&&typeof d.text==='string'&&d.text.trim()&&!d.text.includes('\0')&&d.text.length<=2000000,'invalid vault document.');
     const id=crypto.randomUUID();if(typeof d.id==='string')docIds.set(d.id,id);
-    return {id,name:d.name,text:d.text};
+    return {id,name:d.name,text:d.text,collection:typeof d.collection==="string"?d.collection.slice(0,48):"General",kind:d.kind==="pdf"?"pdf":"text"};
   });
   const chats=data.chats.map(c=>{
     requireField(validRecord(c)&&typeof c.title==='string','invalid conversation title.');
@@ -60,7 +60,7 @@ export function cleanBackup(data) {
   });
   const notes=data.notes.map(n=>{
     requireField(validRecord(n)&&typeof n.text==='string'&&n.text.trim(),'invalid note.');
-    return {id:crypto.randomUUID(),text:n.text};
+    return {id:crypto.randomUUID(),text:n.text,remembered:n.remembered===true};
   });
   return {chats,notes,docs};
 }

@@ -69,3 +69,10 @@ Links in the app open the repository page in the user's browser. Downloading and
 ## llama.cpp
 
 The packaged native inference engine is built from llama.cpp under the MIT License. See [`third_party/llama.cpp.LICENSE`](third_party/llama.cpp.LICENSE) for the full notice.
+
+
+## Vault 2.0 dependencies and optional weights
+
+- PDF.js 6.5.438 (web) and PDFBox-Android 2.0.27.0 (Android) are Apache-2.0 licensed. PDF.js standard-font and CMap resources include their upstream license files in the built assets.
+- ONNX Runtime Web 1.31.1 and ONNX Runtime Android 1.22.0 are MIT licensed. The optional all-MiniLM-L6-v2 graph and vocabulary from Xenova, revision 751bff3, are Apache-2.0 licensed; [model source and license](https://huggingface.co/Xenova/all-MiniLM-L6-v2/tree/751bff3). They are not bundled or published in this repository.
+- PDFBox-Android uses Bouncy Castle transitive dependencies under their upstream licenses.

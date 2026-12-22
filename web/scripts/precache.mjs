@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 const root='dist';
+for(const dir of ['standard_fonts','cmaps'])await fs.cp('node_modules/pdfjs-dist/'+dir,path.join(root,'pdf-res',dir),{recursive:true});
 async function walk(d){const out=[];for(const e of await fs.readdir(d,{withFileTypes:true})){const p=path.join(d,e.name);if(e.isDirectory())out.push(...await walk(p));else if(!e.name.endsWith('.map')&&e.name!=='sw.js')out.push(p);} return out.sort();}
 const files=await walk(root);const hash=createHash('sha256');for(const f of files)hash.update(await fs.readFile(f));const version=hash.digest('hex').slice(0,16);const assets=files.map(f=>'./'+path.relative(root,f).split(path.sep).join('/'));
 const sw=`const NAME='daemon-local-web-${version}';const ASSETS=${JSON.stringify(assets)};
