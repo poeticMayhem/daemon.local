@@ -42,6 +42,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Browser runtime
+
+The browser uses [Wllama](https://github.com/ngxson/wllama) 4.1.0 and its compatibility package, distributed under MIT (see their package license files). The native WebAssembly binaries are packaged by the upstream packages. The browser ASCII shark and lexical retrieval logic in web/src/shark.js and web/src/vault.js are JavaScript adaptations of the Android versions, subject to the Blorple MIT notice above. No model weights are included.
+
 ## Pinned starter models
 
 Sizes, SHA-256 digests, and licenses were read from the Hugging Face Hub API on 2026-11-26. Repositories and weights remain governed by their own licenses; nothing here grants rights to the weights.

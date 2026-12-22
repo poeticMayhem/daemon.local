@@ -1,0 +1,19 @@
+{
+  "name": "daemon-local-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build && node scripts/precache.mjs",
+    "preview": "vite preview --host 127.0.0.1",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@wllama/wllama": "4.1.0",
+    "@wllama/wllama-compat": "4.1.0"
+  },
+  "devDependencies": {
+    "vite": "8.4.5"
+  }
+}

@@ -23,6 +23,10 @@ Dæmon.Local is a native Android app for bringing your own text chat GGUF and ru
 - **New-install default.** Fresh installs and reset flows start in the neutral Light theme (`AppTheme.BITMAP` internally); Dark is available from onboarding and the sidebar. Existing saved theme choices are unchanged.
 - **Version and checks.** Version `0.6.0` (versionCode 8). All 60 JVM unit tests pass, and the debug APK still requests no `INTERNET` or storage permission. Illustrative previews are in `docs/redesign-v0.6.0/`; see `docs/VERIFICATION.md` for build details and `docs/DEVICE_TEST.md` for on-phone checks.
 
+## Browser sprint (0.1.0)
+
+The sibling [web application](web/README.md) lives in the web directory and runs actual GGUF inference in the browser, using WebAssembly or an available WebGPU adapter. It shares the monochrome shark interaction, local chat, and TXT/Markdown vault philosophy. Browser storage and hardware differ; see the verification limits and remaining parity work in its README.
+
 ## What is in 0.5.1 (private vault + cited local retrieval)
 
 - **Private vault.** Import `.txt`, `.md`, or `.markdown` files from Android's file picker into app-private storage. Limits are 2 MB per file, 32 documents, and 4,000,000 characters total. UTF-8 text only; empty, NUL/binary, oversized, over-limit, and unsupported files are refused. No storage permission is requested.
