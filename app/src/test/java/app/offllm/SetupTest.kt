@@ -395,4 +395,28 @@ class SetupTest {
         assertTrue(empty.contains("models: 0 · 0 MB"))
         assertTrue(empty.contains("chats: 0 · notes: 0 · screen privacy: off"))
     }
+
+    @Test fun baselineIsUsableOnCapableAndUnknownFeatureArmPhones() {
+        val installed = listOf(Engines.ANDROID_ARM64_BASE)
+        assertEquals(Engines.ANDROID_ARM64_BASE, Engines.resolve(neo(packaged = installed)).engine?.id)
+        assertTrue(Engines.resolve(neo(packaged = installed)).usable)
+        assertTrue(Engines.resolve(neo(packaged = installed, features = emptySet())).usable)
+        assertTrue(Engines.resolve(neo(packaged = installed).copy(abis = listOf("x86_64"), packagedEngines = listOf(Engines.ANDROID_X86_64))).usable)
+    }
+
+    @Test fun verifierNeedsExactSanityAnswer() {
+        assertTrue(Advisor.countingAnswerCorrect((1..15).joinToString(", ")))
+        assertFalse(Advisor.countingAnswerCorrect("42"))
+        assertFalse(Advisor.countingAnswerCorrect((1..14).joinToString(",")))
+        assertEquals(Verdict.FAILED, pass(id2b, 2048).copy(correct = false).verdict)
+    }
+
+    @Test fun executionGateChecksActualMemoryAndResidentContext() {
+        val low = neo(availRamMb = 250)
+        assertNotNull(Advisor.executionBlock(low, Engines.resolve(low), wTiny, 1024))
+        val ample = neo()
+        assertNull(Advisor.executionBlock(ample, Engines.resolve(ample), wTiny, 1024))
+        assertNotNull(Advisor.executionBlock(ample, Engines.resolve(ample), w4b.copy(bytes = 12_000_000_000L), 2048))
+        assertNotNull(Advisor.executionBlock(low, Engines.resolve(low), wTiny, 1024, resident = true))
+    }
 }

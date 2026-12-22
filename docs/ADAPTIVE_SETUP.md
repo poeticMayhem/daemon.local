@@ -15,7 +15,7 @@ Dæmon.Local decides what to suggest a phone can run from **measured device read
 | `thermalStatus` | `PowerManager.currentThermalStatus` (API 29+), mapped to `nominal`/`light`/`moderate`/`severe`/`critical`/`emergency`/`shutdown`/`unknown` | POWER line; non-blocking warnings for severe or worse |
 | `batteryPercent`, `charging` | `BatteryManager` capacity percentage and charging flag (`-1` if unavailable) | POWER line; non-blocking low-battery warning |
 | `deviceLabel`, `osLabel` | `Build.MANUFACTURER`/`MODEL`, `Build.VERSION.RELEASE` | **display only** |
-| `packagedEngines` | `liboffllm.so` present and primary ABI starts with `arm64` → `android-arm64-v8.2`; otherwise empty | whether an engine build can actually run |
+| `packagedEngines` | successful native CPU probe → packaged baseline arm64 or x86_64; failed probe → empty | whether an engine build can actually run |
 
 If CPU features are unreadable the list is empty and the app **does not assume** the engine is supported.
 
@@ -23,14 +23,14 @@ If CPU features are unreadable the list is empty and the app **does not assume**
 
 | id | Platform | Requirements | Packaged in this APK? |
 | --- | --- | --- | --- |
-| `android-arm64-v8.2` | Android `arm64-v8a` | `asimd`, `asimddp`, `asimdhp` | Yes (when built/packaged for arm64) |
+| `android-arm64-v8.2` | Android `arm64-v8a` | `asimd`, `asimddp`, `asimdhp` | Not in the default build; requires an explicitly configured variant |
 | `android-arm64-baseline` | Android `arm64-v8a` | none (portable armv8-a) | No |
 | `android-x86_64` | Android `x86_64` | none | No (default build) |
 | `ios-metal` | iOS `arm64` | none declared here (Metal backend) | No (separate app) |
 | `web-webgpu` | web `wasm32` | none declared here | No (separate app) |
 | `web-wasm-cpu` | web `wasm32` | none declared here | No (separate app) |
 
-Resolution order: by platform, then preference. Android arm64 prefers v8.2 only when dot-product + FP16 SIMD are reported; otherwise it requests `android-arm64-baseline` and explains that an armv8.2 engine needs features this CPU does not report. On web, `web-webgpu` is preferred only when `webGpu` is true; otherwise WebAssembly CPU. An engine is `usable` only when it is both packaged **and** its required features are present. If no engine is usable the plan says so, `canRunModels` is false, and chats, notes, search, and export keep working.
+Resolution order: by platform, then preference. Android arm64 prefers a packaged v8.2 variant when dot-product + FP16 SIMD are reported, with fallback to a packaged baseline; otherwise it requests `android-arm64-baseline` and explains that an armv8.2 engine needs features this CPU does not report. On web, `web-webgpu` is preferred only when `webGpu` is true; otherwise WebAssembly CPU. An engine is `usable` only when it is both packaged **and** its required features are present. If no engine is usable the plan says so, `canRunModels` is false, and chats, notes, search, and export keep working.
 
 ## 3. Model catalog (`ModelCatalog`)
 
@@ -124,7 +124,7 @@ With no engine, no fitting model, or no model imported: chats, notes, note searc
 
 ## 8. Platform boundary
 
-`Setup.kt` has no Android imports and its tests (`SetupTest.kt`) exercise arm64 v8.2, baseline-needed, unreadable-feature, x86_64, web (WebGPU / CPU / missing), and iOS (Metal / missing) profiles. This Android APK still ships only the ARM64 engine; iOS and web entries document the same interface rather than claiming support.
+`Setup.kt` has no Android imports and its tests (`SetupTest.kt`) exercise arm64 v8.2, baseline-needed, unreadable-feature, x86_64, web (WebGPU / CPU / missing), and iOS (Metal / missing) profiles. The Android build script supports a baseline ARM64 or x86_64 engine; iOS and web entries document the same interface rather than claiming support.
 
 ## 9. Power awareness
 

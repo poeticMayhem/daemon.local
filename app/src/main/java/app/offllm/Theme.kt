@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.dp
 
 internal val Mono = FontFamily.Monospace
 internal val Serif = FontFamily.Serif
-internal const val APP_VERSION = "0.6.0"
+internal const val APP_VERSION = "0.6.1"
 
 internal val CardShape = RoundedCornerShape(24.dp)
 internal val SmallCardShape = RoundedCornerShape(20.dp)
@@ -49,20 +49,20 @@ data class Palette(
 
 internal val Ocean = Palette(
     light = false,
-    bg = Color(0xFF0B0A10), bgDeep = Color(0xFF13101C), surface = Color(0xFF16131F), raised = Color(0xFF221E2E),
-    glass = Color(0xE61A1724), border = Color(0xFF342E43), text = Color(0xFFF3EFF9), muted = Color(0xFFADA5BC),
-    accent = Color(0xFFE8DFFC), accentAlt = Color(0xFFC9B7F2), onAccent = Color(0xFF241C36), tint = Color(0xFFB09CE0),
-    warn = Color(0xFFFFB68D), code = Color(0xFF100D18), sceneInk = Color(0xFFE9DFFF), scrim = Color(0x99000000),
-    success = Color(0xFF92D9B8),
+    bg = Color(0xFF0B0B0B), bgDeep = Color(0xFF121212), surface = Color(0xFF151515), raised = Color(0xFF202020),
+    glass = Color(0xE6191919), border = Color(0xFF313131), text = Color(0xFFF1F1F1), muted = Color(0xFFA8A8A8),
+    accent = Color(0xFFE3E3E3), accentAlt = Color(0xFFBFBFBF), onAccent = Color(0xFF202020), tint = Color(0xFFA5A5A5),
+    warn = Color(0xFFC3C3C3), code = Color(0xFF0E0E0E), sceneInk = Color(0xFFE3E3E3), scrim = Color(0x99000000),
+    success = Color(0xFFC8C8C8),
 )
 
 internal val Bitmap = Palette(
     light = true,
-    bg = Color(0xFFF7F4FA), bgDeep = Color(0xFFEFE9F7), surface = Color(0xFFFFFDFE), raised = Color(0xFFEDE6F6),
-    glass = Color(0xF7FFFDFE), border = Color(0xFFD9D0E5), text = Color(0xFF1D1A24), muted = Color(0xFF6B6477),
-    accent = Color(0xFF1E1A26), accentAlt = Color(0xFF65558F), onAccent = Color(0xFFFFFFFF), tint = Color(0xFF6E5C9A),
-    warn = Color(0xFFA94E20), code = Color(0xFFF0EAF7), sceneInk = Color(0xFF2A2238), scrim = Color(0x660F0A18),
-    success = Color(0xFF2A6B50),
+    bg = Color(0xFFF5F5F5), bgDeep = Color(0xFFEBEBEB), surface = Color(0xFFFDFDFD), raised = Color(0xFFE9E9E9),
+    glass = Color(0xF7FDFDFD), border = Color(0xFFD3D3D3), text = Color(0xFF1B1B1B), muted = Color(0xFF676767),
+    accent = Color(0xFF1C1C1C), accentAlt = Color(0xFF5D5D5D), onAccent = Color(0xFFFFFFFF), tint = Color(0xFF646464),
+    warn = Color(0xFF5E5E5E), code = Color(0xFFECECEC), sceneInk = Color(0xFF252525), scrim = Color(0x660C0C0C),
+    success = Color(0xFF5B5B5B),
 )
 
 internal val LocalPalette = staticCompositionLocalOf { Bitmap }

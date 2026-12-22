@@ -214,6 +214,7 @@ private class SharkRenderer {
         xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD)
     }
     private val dst = RectF()
+    private val rampGlyphs = SharkField.RAMP.map(Char::toString)
     private val fieldFm = Paint.FontMetrics()
     private val waterFm = Paint.FontMetrics()
     private val bayer = intArrayOf(0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5)
@@ -265,9 +266,9 @@ private class SharkRenderer {
         val key = (tr shl 16) or (tg shl 8) or tb
         if (key == bloomKey && bloomFilters[0] != null) return
         bloomKey = key
-        bloomFilters[0] = PorterDuffColorFilter(NativeColor.rgb(244, 249, 255), PorterDuff.Mode.SRC_IN)
+        bloomFilters[0] = PorterDuffColorFilter(NativeColor.rgb(249, 249, 249), PorterDuff.Mode.SRC_IN)
         bloomFilters[1] = PorterDuffColorFilter(
-            NativeColor.rgb(min(255, tr + 95), min(255, tg + 80), min(255, tb + 65)),
+            NativeColor.rgb(min(255, tr + 80), min(255, tg + 80), min(255, tb + 80)),
             PorterDuff.Mode.SRC_IN,
         )
         bloomFilters[2] = PorterDuffColorFilter(NativeColor.rgb(tr, tg, tb), PorterDuff.Mode.SRC_IN)
@@ -308,19 +309,19 @@ private class SharkRenderer {
         val tr = (palette.tint.red * 255f).roundToInt().coerceIn(0, 255)
         val tg = (palette.tint.green * 255f).roundToInt().coerceIn(0, 255)
         val tb = (palette.tint.blue * 255f).roundToInt().coerceIn(0, 255)
-        val inkR = 17
-        val inkG = 19
-        val inkB = 24
+        val inkR = 20
+        val inkG = 20
+        val inkB = 20
         val waterR = min(255, tr + ((255 - tr) * 0.36f).roundToInt())
         val waterG = min(255, tg + ((255 - tg) * 0.36f).roundToInt())
         val waterB = min(255, tb + ((255 - tb) * 0.36f).roundToInt())
         val rampLen = SharkField.RAMP.length
-        val darkTier0R = 244
+        val darkTier0R = 249
         val darkTier0G = 249
-        val darkTier0B = 255
-        val darkTier1R = min(255, tr + 95)
+        val darkTier0B = 249
+        val darkTier1R = min(255, tr + 80)
         val darkTier1G = min(255, tg + 80)
-        val darkTier1B = min(255, tb + 65)
+        val darkTier1B = min(255, tb + 80)
 
         if (dotCount > 0) {
             dotPaint.strokeWidth = 1.25f * density
@@ -329,7 +330,7 @@ private class SharkRenderer {
             } else {
                 argb(0.18f * dim, waterR, waterG, waterB)
             }
-            native.drawPoints(dotPoints, 0, dotCount, dotPaint)
+            native.drawPoints(dotPoints, 0, dotCount * 2, dotPaint)
         }
 
         java.util.Arrays.fill(field, 0f)
@@ -394,7 +395,7 @@ private class SharkRenderer {
                             (if (d > 0.38f) 0.88f else 0.36f + d * 0.54f) * globalFade * dim,
                             mixChannel(inkR, tr, t), mixChannel(inkG, tg, t), mixChannel(inkB, tb, t),
                         )
-                        native.drawText(SharkField.RAMP, charIdx, 1, px, py + baselineOffset, textPaint)
+                        native.drawText(rampGlyphs[charIdx], px, py + baselineOffset, textPaint)
                     }
                 } else {
                     val tier: Int
@@ -414,7 +415,7 @@ private class SharkRenderer {
                         }
                     }
                     textPaint.color = argb(alpha * globalFade * dim, cr, cg, cb)
-                    native.drawText(SharkField.RAMP, charIdx, 1, px, py + baselineOffset, textPaint)
+                    native.drawText(rampGlyphs[charIdx], px, py + baselineOffset, textPaint)
                     if (d > 0.30f) {
                         bloom(native, px, py, cellL * (3.0f + d * 2.4f), tier, d * 0.20f * globalFade * dim)
                     }

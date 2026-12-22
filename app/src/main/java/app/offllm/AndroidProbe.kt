@@ -12,7 +12,6 @@ import java.io.File
 import java.util.Locale
 
 object AndroidProbe {
-    const val PACKAGED_ENGINE = "android-arm64-v8.2"
     private const val MB = 1024L * 1024L
 
     fun ram(app: Application): RamSnapshot {
@@ -32,10 +31,14 @@ object AndroidProbe {
         val memory = ram(app)
         val disk = storage(app.filesDir) ?: (0 to 0)
         val abis = runCatching { Build.SUPPORTED_ABIS?.filter { it.isNotBlank() }.orEmpty().toList() }.getOrDefault(emptyList())
-        val primary = abis.firstOrNull().orEmpty()
-        val nativeLib = runCatching { File(app.applicationInfo.nativeLibraryDir, "liboffllm.so").isFile }.getOrDefault(false)
-        val packaged = if (nativeLib && primary.startsWith("arm64")) listOf(PACKAGED_ENGINE) else emptyList()
+        // Native libraries may load directly from the APK. A successful JNI probe,
+        // rather than an extracted-file existence check, proves availability.
         val cpu = cpuLabel()
+        val packaged = when (cpu.substringBefore(',')) {
+            "aarch64" -> listOf(Engines.ANDROID_ARM64_BASE)
+            "x86_64" -> listOf(Engines.ANDROID_X86_64)
+            else -> emptyList()
+        }
         val features = featuresFrom(cpu) + procCpuFeatures()
         val power = power(app)
         return DeviceProfile(

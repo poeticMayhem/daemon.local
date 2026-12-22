@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.1 (independent review)
+
+- Fix engine probing, compatible fallback, execution memory guards, verification correctness, SDK CI setup, monochrome palettes, and the shark text-drawing startup crash.
+- Genuine offline web inference remains a required next milestone; see the roadmap.
+
+
 ## 0.5.1 (private vault + cited local retrieval; milestone v0.5b)
 
 - **Private document vault.** The sidebar and a status pill open a Vault sheet for importing UTF-8 `.txt`, `.md`, and `.markdown` files through the system picker into app-private storage. Limits are 2 MB per file, 32 documents, and 4,000,000 total characters; empty, binary/NUL, oversized, over-limit, and unsupported files are rejected with plain errors. Documents are listed with size, section/chunk counts, and deletion behind confirmation. No storage permission is requested.

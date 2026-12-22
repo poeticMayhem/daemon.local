@@ -1,5 +1,14 @@
 # Build and smoke verification
 
+## 0.6.1 (local independent review)
+
+- Reviewed public baseline `bbda074cbc57cd5011edb672482def8e24786c39`. The upstream CI run 50981276235 failed before tests because SDK setup attempted to install the obsolete `tools` package. CI now uses the hosted runner SDK directly; hosted rerun remains pending.
+- Local Gradle compilation and 63 JVM tests passed (zero failures/errors/skips); the ARM64 and x86_64 native libraries were freshly built against the pinned verified archive. APK v0.6.1, versionCode 9, signature scheme v2 and 16 KiB ZIP alignment verified; no internet or broad storage permission.
+- Reproduced the shark launch crash on Android API 26: the String overload of Canvas.drawText expects an exclusive end index, not a character count. Replaced both calls with precomputed single-glyph strings and corrected the dot coordinate count. The rebuilt APK launched successfully and the animated onboarding was captured from the running emulator.
+- Final build: all 63 JVM tests passed again; nine Android regression checkpoints passed with no active default network (real inference, streaming, Stop, context accounting, import rejection, persistence, switching/removal, clear). Instrumentation result code -1 (RESULT_OK). Final debug APK SHA-256: `93bab95fe435ab2f61c73f7cf1adadc71608238e79769b0d81ce880ac15a497a`.
+- Real Neo 6 performance and web/iOS implementation are still unverified/not shipped. The web milestone is recorded in ROADMAP.md.
+
+
 ## 0.6.0 (Blorple-inspired visual redesign)
 
 - **Build:** Gradle 8.9 / AGP 8.7.3 / Kotlin 2.0.21 / JDK 17 built `app/build/outputs/apk/debug/app-debug.apk` (versionName `0.6.0`, versionCode 8, 17,075,637 bytes, SHA-256 `03c6d7d198eb1ec13872473e647268a67173a7319004b664a53ff3430a37ee61`). `apksigner verify --verbose` reports **Verifies** with APK Signature Scheme v2 (debug key, not a distribution key); `zipalign -c -P 16 4` reports OK.

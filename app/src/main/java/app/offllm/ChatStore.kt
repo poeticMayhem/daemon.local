@@ -480,10 +480,19 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
     fun removeDocument(id: String) {
         if (busy != null || isGenerating || closed) return
         val doc = documents.firstOrNull { it.id == id } ?: return
-        documents = documents.filterNot { it.id == id }
-        persistDocuments()
-        vaultCache = null
-        viewModelScope.launch(Dispatchers.IO) { runCatching { vaultFile(doc.id).delete() } }
+        viewModelScope.launch {
+            busy = "Removing document…"
+            try {
+                withContext(Dispatchers.IO) {
+                    val file = vaultFile(doc.id)
+                    if (!file.delete() && file.exists()) throw IOException("Could not delete this document.")
+                }
+                documents = documents.filterNot { it.id == id }
+                persistDocuments()
+                vaultCache = null
+            } catch (e: Exception) { error = e.message ?: "Could not remove document." }
+            finally { busy = null }
+        }
     }
 
     private suspend fun vaultChunks(): List<VaultChunk> {
@@ -559,6 +568,9 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
             val key = keys.next()
             if (!key.matches(Regex("[a-f0-9-]{36}"))) continue
             val x = root.optJSONObject(key) ?: continue
+            // A result only certifies the same detected engine and unchanged file.
+            val weight = models.firstOrNull { it.id == key } ?: continue
+            if (x.optString("engineId") != Engines.resolve(device).engine?.id || x.optLong("weightBytes") != weight.bytes) continue
             out[key] = VerificationResult(
                 weightId = x.optString("weightId", key),
                 candidateId = x.optString("candidateId", "").ifBlank { null },
@@ -573,9 +585,9 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
                 availAfterMb = x.optInt("availAfterMb", 0),
                 lowMemory = x.optBoolean("lowMemory", false),
                 success = x.optBoolean("success", false),
-                correct = x.optBoolean("correct", false),
+                correct = Advisor.countingAnswerCorrect(x.optString("reply", "")),
                 timedOut = x.optBoolean("timedOut", false),
-                message = x.optString("message", ""),
+                message = if (!Advisor.countingAnswerCorrect(x.optString("reply", "")) && x.optBoolean("success")) "The model did not pass the counting sanity check. Retest." else x.optString("message", ""),
                 testedAt = x.optLong("testedAt", 0L),
                 weightBytes = x.optLong("weightBytes", 0L),
                 reply = x.optString("reply", ""),
@@ -801,17 +813,20 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
         } finally { tmp.delete() }
     }
 
-    private suspend fun activate(weight: Weight) {
+    private suspend fun activate(weight: Weight, requestedContext: Int = context) {
         val old = handle
         handle = 0
+        current = null; trainedLimit = 0; contextSnapshot = null
+        if (old != 0L) withContext(work) { NativeEngine.close(old) }
+        val fresh = AndroidProbe.probe(getApplication())
+        device = fresh
+        Advisor.executionBlock(fresh, Engines.resolve(fresh), weight, requestedContext)?.let { throw IOException(it) }
         val started = SystemClock.elapsedRealtime()
-        val new = try {
-            withContext(work) {
-                if (old != 0L) NativeEngine.close(old)
-                val model = NativeEngine.open(modelFile(weight).absolutePath)
-                model to NativeEngine.contextLimit(model)
-            }
-        } catch (e: Throwable) { current = null; trainedLimit = 0; contextSnapshot = null; throw e }
+        val new = withContext(work) {
+            val model = NativeEngine.open(modelFile(weight).absolutePath)
+            try { model to NativeEngine.contextLimit(model) }
+            catch (e: Throwable) { NativeEngine.close(model); throw e }
+        }
         handle = new.first; trainedLimit = new.second; current = weight; resetRunStats()
         lastLoadMs = SystemClock.elapsedRealtime() - started
     }
@@ -858,8 +873,10 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
                 current = null; trainedLimit = 0; contextSnapshot = null
                 withContext(work) {
                     if (old != 0L) NativeEngine.close(old)
-                    modelsDir.listFiles()?.forEach { it.delete() }
-                    vaultDir.listFiles()?.forEach { it.delete() }
+                    val files = (modelsDir.listFiles() ?: throw IOException("Cannot list private models.")).toList() +
+                        (vaultDir.listFiles() ?: throw IOException("Cannot list private vault.")).toList()
+                    val failed = files.filter { !it.delete() && it.exists() }
+                    if (failed.isNotEmpty()) throw IOException("Some private files could not be deleted. Retry the wipe.")
                 }
                 draftPersist?.cancel()
                 prefs.edit().clear().apply()
@@ -896,6 +913,7 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
             var firstAt = 0L
             var lastAt = 0L
             var timedOut = false
+            var memoryStopped = false
             var failure: Throwable? = null
             var reply = ""
             var promptTokens = 0
@@ -904,18 +922,27 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
             try {
                 if (current != weight || handle == 0L) {
                     lastLoadMs = null
-                    activate(weight)
+                    activate(weight, offered)
                     loadMs = lastLoadMs ?: (SystemClock.elapsedRealtime() - started)
                 }
                 val engine = handle
                 testedContext = minOf(offered, if (trainedLimit > 0) trainedLimit else offered)
+                val fresh = AndroidProbe.probe(app)
+                Advisor.executionBlock(fresh, Engines.resolve(fresh), weight, testedContext, resident = true)?.let { throw IOException(it) }
                 val out = ByteArrayOutputStream()
                 NativeEngine.resetStop(engine)
                 genStart = SystemClock.elapsedRealtime()
                 watchdog = launch {
-                    delay(Advisor.TEST_TIMEOUT_MS)
-                    timedOut = true
-                    if (handle != 0L) NativeEngine.cancel(engine)
+                    while (isActive) {
+                        delay(1500)
+                        val ram = AndroidProbe.ram(app)
+                        memoryStopped = ram.lowMemory || ram.availMb in 1 until Advisor.MEMORY_FLOOR_MB
+                        timedOut = SystemClock.elapsedRealtime() - genStart >= Advisor.TEST_TIMEOUT_MS
+                        if (memoryStopped || timedOut) {
+                            if (handle != 0L) NativeEngine.cancel(engine)
+                            break
+                        }
+                    }
                 }
                 failure = withContext(work) {
                     runCatching {
@@ -950,18 +977,18 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
             val firstMs = if (firstAt > 0 && genStart > 0) (firstAt - genStart).coerceAtLeast(0L) else 0L
             val decodeWindow = if (lastAt > firstAt && pieces > 1) lastAt - firstAt else 0L
             val tps = if (decodeWindow > 0) (pieces - 1) * 1000f / decodeWindow else 0f
-            val success = failure == null && !timedOut && pieces > 0
-            val correct = reply.isNotBlank() && reply.any { it.isDigit() }
+            val success = failure == null && !timedOut && !memoryStopped && pieces > 0
+            val correct = Advisor.countingAnswerCorrect(reply)
             val message = Advisor.messageFor(
                 success = success, timedOut = timedOut, tokens = pieces, decodeTps = tps, firstTokenMs = firstMs,
                 loadMs = loadMs, availBeforeMb = before.availMb, availAfterMb = after.availMb,
-                lowMemory = after.lowMemory || before.lowMemory, correct = correct, error = failure?.message,
+                lowMemory = after.lowMemory || before.lowMemory || memoryStopped, correct = correct, error = failure?.message,
             )
             val result = VerificationResult(
-                weightId = weight.id, candidateId = candidate?.id, engineId = selection.engine?.id.orEmpty(),
+                weightId = weight.id, candidateId = candidate?.id, engineId = Engines.resolve(device).engine?.id.orEmpty(),
                 context = if (testedContext > 0) testedContext else offered, loadMs = loadMs, firstTokenMs = firstMs,
                 decodeTps = tps, tokens = pieces, promptTokens = promptTokens, availBeforeMb = before.availMb,
-                availAfterMb = after.availMb, lowMemory = after.lowMemory || before.lowMemory, success = success,
+                availAfterMb = after.availMb, lowMemory = after.lowMemory || before.lowMemory || memoryStopped, success = success,
                 correct = correct, timedOut = timedOut, message = message, testedAt = System.currentTimeMillis(),
                 weightBytes = weight.bytes, reply = reply,
             )
@@ -980,14 +1007,10 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
     }
 
     private fun memoryAllows(): Boolean {
-        if (effectiveContext <= 4096) return true
-        val ram = AndroidProbe.ram(getApplication())
-        val floor = if (effectiveContext > 8192) 2048 else 1152
-        if (ram.lowMemory || ram.availMb < floor) {
-            error = "Not enough free memory to try this extended context. Pick 4K or smaller in Models."
-            return false
-        }
-        return true
+        val weight = current ?: return false
+        val fresh = AndroidProbe.probe(getApplication())
+        error = Advisor.executionBlock(fresh, Engines.resolve(fresh), weight, effectiveContext, resident = true)
+        return error == null
     }
 
     fun send(raw: String): Boolean {

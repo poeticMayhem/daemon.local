@@ -6,6 +6,13 @@ The display name is **Dæmon.Local**; use `daemon.local` for the repository name
 
 Dæmon.Local is a native Android app for bringing your own text chat GGUF and running it on the device. It also keeps a private local vault of your TXT and Markdown notes for cited answers. It has no internet permission, cloud fallback, account, telemetry, bundled model weights, or embedding model.
 
+## 0.6.1 review fixes
+
+- Runtime engine detection uses a successful JNI probe instead of checking for an extracted shared library; baseline ARM64 and x86_64 builds are identified honestly.
+- Model import/load/test and context allocation share a fresh-memory safety gate. The counting test only verifies the expected answer.
+- CI uses the runner's Android command-line tools directly.
+- Light and dark palettes are monochrome; the interactive shark is retained.
+
 ## What is in 0.6.0 (Blorple-inspired visual redesign)
 
 - **A calmer visual system.** The app now uses a Blorple-inspired neutral/lavender palette, deep aubergine dark theme, soft tonal surfaces, restrained borders, large rounded cards and sheets, dark pill calls to action, and occasional serif hero text. Layout and final colors are intentionally easy to revisit.
@@ -102,7 +109,7 @@ This invokes the same JNI source and tests both streamed bytes and cooperative c
 ## Platform boundaries
 
 - Android runs the pinned native engine with an ABI-specific library. The default build script produces ARM64; set `OFFLLM_ABI=x86_64` for an emulator build. Both can be packaged in the same APK.
-- The engine catalog also names baseline-arm64, iOS Metal, and web WebGPU/WebAssembly builds, and the setup policy already accepts those profiles, but this repository's APK ships only the ARM64 CPU engine. See [adaptive setup](docs/ADAPTIVE_SETUP.md).
+- The engine catalog also names baseline-arm64, iOS Metal, and web WebGPU/WebAssembly builds, and the setup policy already accepts those profiles, but the build script supports baseline ARM64 and x86_64 CPU engines. See [adaptive setup](docs/ADAPTIVE_SETUP.md).
 - Choosing a CPU library is not the same as choosing a model. Context is capped by both the requested window and the model’s declared limit. The 8K/16K choices are experimental, not promises for a given phone.
 - Model links in the catalog open your browser through a normal `VIEW` intent; the app itself holds no `INTERNET` permission and sends nothing.
 - iOS and web aren't part of this Android build. A future browser or iOS version needs its own inference backend and a browser/device-specific performance check. The Android APK cannot run in a browser or on iOS.

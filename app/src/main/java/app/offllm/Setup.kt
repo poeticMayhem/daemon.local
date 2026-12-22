@@ -113,7 +113,8 @@ object Engines {
             return EngineSelection(null, false, false, "No engine build matches ABI ${profile.abiSummary}.")
         }
         val candidates = preference.mapNotNull(::byId)
-        val picked = candidates.firstOrNull { it.id in installed } ?: candidates.first()
+        val picked = candidates.firstOrNull { it.id in installed && profile.hasFeatures(*it.requiredFeatures.toTypedArray()) }
+            ?: candidates.firstOrNull { it.id in installed } ?: candidates.first()
         val isInstalled = picked.id in installed
         val missing = picked.requiredFeatures.filterNot { it in profile.cpuFeatures }.sorted()
 
@@ -150,7 +151,7 @@ object Engines {
         if (arm64) {
             val v82 = byId(ANDROID_ARM64_V82)!!
             return when {
-                profile.hasFeatures(*v82.requiredFeatures.toTypedArray()) -> listOf(ANDROID_ARM64_V82)
+                profile.hasFeatures(*v82.requiredFeatures.toTypedArray()) -> listOf(ANDROID_ARM64_V82, ANDROID_ARM64_BASE)
                 profile.cpuFeatures.isEmpty() -> listOf(ANDROID_ARM64_V82, ANDROID_ARM64_BASE)
                 else -> listOf(ANDROID_ARM64_BASE)
             }
@@ -360,7 +361,7 @@ object Advisor {
     ): Fit {
         if (!engine.usable) return Fit.Blocked("No engine", engine.reason)
         val needStorage = candidate.fileMb + STORAGE_RESERVE_MB
-        if (profile.freeStorageMb in 1 until needStorage) {
+        if (weight == null && profile.freeStorageMb in 1 until needStorage) {
             return Fit.Blocked(
                 "Storage",
                 "Needs about ${formatMb(needStorage)} free storage for the GGUF and its private copy; ${formatMb(profile.freeStorageMb)} is free.",
@@ -404,6 +405,27 @@ object Advisor {
         return Fit.Fits(context, peak, tight)
     }
 
+    // Safety gate at the actual model load and context allocation boundaries.
+    fun executionBlock(profile: DeviceProfile, engine: EngineSelection, weight: Weight,
+                       context: Int, resident: Boolean = false): String? {
+        if (!engine.usable) return engine.reason
+        if (profile.lowMemory || profile.availRamMb <= 0) return "Available memory is too low or unknown. Refresh device readings."
+        val bounded = minOf(context, weight.header?.contextLength?.takeIf { it > 0 } ?: context)
+        val estimate = RuntimeMemoryEstimator.estimate(
+            weight.bytes, bounded, profile.totalRamMb, profile.availRamMb, weight.header?.copy(slidingWindow = null), microBatchSize = 128)
+        val required = (if (resident) 0.0 else estimate.weightsBytes.toDouble()) +
+            estimate.kvCacheBytes.toDouble() + estimate.computeBufferBytes.toDouble()
+        val available = profile.availRamMb.toLong() * 1024L * 1024L
+        val margin = MEMORY_FLOOR_MB.toLong() * 1024L * 1024L
+        if ((!resident && estimate.verdict == MemoryVerdict.OVERFLOW) || required > available - margin)
+            return "Not enough free memory for this model at $bounded tokens. Choose a smaller model or context."
+        return null
+    }
+
+    fun countingAnswerCorrect(raw: String): Boolean =
+        ChatRules.display(raw).answer.trim().split(',').map { it.trim() } ==
+            (1..15).map { it.toString() }
+
     fun memoryStrained(r: VerificationResult): Boolean =
         r.lowMemory || r.availAfterMb in 1 until MEMORY_FLOOR_MB || (r.message.isNotBlank() && MEMORY_WORDS.containsMatchIn(r.message))
 
@@ -411,7 +433,7 @@ object Advisor {
         memoryStrained(r) -> Verdict.UNSTABLE
         r.timedOut -> Verdict.SLOW
         !r.success -> Verdict.FAILED
-        r.tokens <= 0 -> Verdict.FAILED
+        r.tokens <= 0 || !r.correct -> Verdict.FAILED
         r.firstTokenMs <= 0 || r.firstTokenMs > MAX_FIRST_MS || r.decodeTps < MIN_DECODE_TPS -> Verdict.SLOW
         else -> Verdict.PASS
     }
@@ -442,6 +464,7 @@ object Advisor {
         if (!success && !timedOut) return error?.takeIf { it.isNotBlank() } ?: "The model could not run on this phone."
         if (timedOut) return "Stopped after ${TEST_TIMEOUT_MS / 1000} s; too slow to recommend on this phone."
         if (tokens <= 0) return "The model returned no text. Try a different chat GGUF."
+        if (!correct) return "The model did not pass the counting sanity check. It is not verified."
         val rate = "${formatTps(decodeTps)} tok/s"
         val sanity = if (correct) "sanity check ok" else "it did not follow the counting prompt"
         return when {
