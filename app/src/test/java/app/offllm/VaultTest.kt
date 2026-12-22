@@ -177,4 +177,43 @@ class VaultTest {
         )
         assertTrue(report.contains("vault: 3 docs · 17 passages · BM25+ lexical retrieval"))
     }
+
+    @Test fun autoInjectThresholdFiltersWeakMatches() {
+        val doc = VaultChunker.chunk(
+            "doc-1", "Archive", "archive.md",
+            "# Page 1\nCalibration code for the offline archive is ZEBRA-4072.",
+        ) + VaultChunker.chunk(
+            "doc-2", "Notes", "notes.md",
+            "# Misc\nGeneric cooking recipe number list for Sunday dinner.",
+        )
+        val index = VaultRetrieval.index(doc)
+        val strong = index.rank("ZEBRA-4072 calibration")
+        assertTrue(VaultRetrieval.autoInjectHits(strong, "ZEBRA-4072 calibration").isNotEmpty())
+        val weak = index.rank("What is 2 + 2? Answer with just the number.")
+        assertTrue(VaultRetrieval.autoInjectHits(weak, "What is 2 + 2? Answer with just the number.").isEmpty())
+    }
+
+    @Test fun vectorCacheRoundTripsAndRecoversFromCorruption() {
+        val dir = java.nio.file.Files.createTempDirectory("offllm-vec-test").toFile()
+        try {
+            val file = java.io.File(dir, "vectors.bin")
+            val keyA = VectorCache.keyHex("hello world")
+            val vecA = FloatArray(MINILM_DIM) { (it + 1) / 1000f }
+            val keyB = VectorCache.keyHex("lease notice 60 days")
+            val vecB = FloatArray(MINILM_DIM) { (it % 7) * 0.1f }
+            VectorCache.save(file, mapOf(keyA to vecA, keyB to vecB))
+            val loaded = VectorCache.load(file)
+            assertEquals(2, loaded.size)
+            org.junit.Assert.assertArrayEquals(vecA, loaded[keyA], 1e-6f)
+            org.junit.Assert.assertArrayEquals(vecB, loaded[keyB], 1e-6f)
+
+            file.writeText("corrupt")
+            assertTrue(VectorCache.load(file).isEmpty())
+
+            VectorCache.save(file, emptyMap())
+            assertFalse(file.exists())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

@@ -383,7 +383,7 @@ class SetupTest {
         assertTrue(report.contains("Qwen3.5-2B-Q4_K_M.gguf (1.4 GB) · verified 7.2 tok/s at 4096 tokens"))
         assertTrue(report.contains("SmolLM2-135M-Instruct-Q4_K_M.gguf (107 MB) · untested"))
         assertTrue(report.contains("chats: 2 · notes: 3 · screen privacy: on"))
-        assertTrue(report.contains("no internet permission"))
+        assertTrue(report.contains("offline by default, HTTPS only"))
 
         val empty = Diagnostics.report(
             "0.4.0", neo().copy(deviceLabel = "", thermalStatus = "", batteryPercent = -1, charging = false),

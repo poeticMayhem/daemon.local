@@ -19,6 +19,8 @@ import java.nio.charset.CodingErrorAction
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -32,7 +34,15 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class Entry(val role: String, val text: String, val citations: List<MessageCitation> = emptyList())
+enum class ChatMode(val label: String) { CHAT("Chat"), VAULT("Vault"), ONLINE("Online") }
+
+data class Entry(
+    val role: String,
+    val text: String,
+    val citations: List<MessageCitation> = emptyList(),
+    val tps: Float? = null,
+    val origin: String = "local",
+)
 data class Weight(
     val id: String,
     val name: String,
@@ -97,11 +107,30 @@ object ChatRules {
         return body.trim().replace(Regex("\\s+"), " ").take(90)
     }
 
+    fun resolveFileName(displayName: String?, lastPathSegment: String?, fallback: String): String {
+        val clean = { s: String -> s.replace(Regex("[\\r\\n\\t]"), " ").trim().take(160) }
+        val fromDisplay = displayName?.let(clean).orEmpty()
+        if (fromDisplay.isNotBlank()) return fromDisplay
+        val fromPath = lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')?.let(clean).orEmpty()
+        if (fromPath.isNotBlank()) return fromPath
+        return fallback
+    }
+
+    fun applyFastMode(prompt: String, fastMode: Boolean, modelName: String, architecture: String? = null): String {
+        if (!fastMode) return prompt
+        val trimmed = prompt.trimEnd()
+        if (trimmed.endsWith("/no_think") || trimmed.endsWith("/think")) return prompt
+        val isQwen3 = modelName.contains("qwen3", ignoreCase = true) ||
+            architecture?.contains("qwen3", ignoreCase = true) == true
+        return if (isQwen3) "$trimmed /no_think" else prompt
+    }
+
     fun promptFor(
         history: List<Entry>,
         next: String,
         systemPrompt: String = DEFAULT_SYSTEM,
         retrievedContext: String = "",
+        skipVaultRefusals: Boolean = false,
     ): List<Entry> {
         val base = systemPrompt.ifBlank { DEFAULT_SYSTEM }
         val system = if (retrievedContext.isBlank()) base else base.trimEnd() + "\n\n" + retrievedContext.trim()
@@ -110,7 +139,12 @@ object ChatRules {
         var i = prior.indexOfFirst { it.role == "user" }.coerceAtLeast(0)
         while (i + 1 < prior.size) {
             if (prior[i].role == "user" && prior[i + 1].role == "assistant") {
-                result += prior[i]; result += prior[i + 1]; i += 2
+                val replyText = prior[i + 1].text
+                val isRefusal = skipVaultRefusals && replyText.contains("No matching evidence in the selected vault collection")
+                if (!isRefusal) {
+                    result += prior[i]; result += prior[i + 1]
+                }
+                i += 2
             } else i++
         }
         result += Entry("user", next)
@@ -132,8 +166,18 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
     private var closed = false
     private var vaultCache: List<VaultChunk>? = null
     private var searchIndex: VaultRetrieval.Index? = null
+    private val profileFile = File(app.filesDir, "profile.md")
+    private val cloudCancelled = AtomicBoolean(false)
+    private val activeCloudConn = AtomicReference<java.net.HttpURLConnection?>(null)
+    private val downloadCancelled = AtomicBoolean(false)
+    var chatModes by mutableStateOf(readChatModes()); private set
+    var activeMode by mutableStateOf(ChatMode.CHAT); private set
+    var cloudConfig by mutableStateOf(readCloudConfig()); private set
+    var profileMd by mutableStateOf(readProfile()); private set
+    var downloadingId by mutableStateOf<String?>(null); private set
     var vaultScope by mutableStateOf(prefs.getString("vaultScope", "") ?: ""); private set
     var vaultGrounded by mutableStateOf(prefs.getBoolean("vaultGrounded", false)); private set
+    var fastMode by mutableStateOf(prefs.getBoolean("fastMode", true)); private set
     var vaultSearchResults by mutableStateOf<List<VaultHit>>(emptyList()); private set
 
     var models by mutableStateOf(readModels()); private set
@@ -164,6 +208,35 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
     private var draftPersist: Job? = null
 
     val showOnboarding: Boolean get() = !onboarded || replayingOnboarding
+
+    private fun preferredModel(): Weight? {
+        val lastId = prefs.getString("lastModelId", null)
+        models.firstOrNull { it.id == lastId }?.let { return it }
+        models.firstOrNull { verifications[it.id]?.correct == true }?.let { return it }
+        return models.maxByOrNull { it.bytes }
+    }
+
+    init {
+        val savedMode = chatModes[activeId] ?: ChatMode.CHAT
+        // Never restore a dead ONLINE mode without credentials on launch.
+        activeMode = if (savedMode == ChatMode.ONLINE && !cloudConfig.isReady) ChatMode.CHAT else savedMode
+        vaultGrounded = activeMode == ChatMode.VAULT
+        val auto = preferredModel()
+        if (auto != null) {
+            viewModelScope.launch {
+                busy = "Loading ${auto.label}…"
+                try {
+                    activate(auto)
+                } catch (_: Exception) {
+                    // Leave unloaded quietly; user can still pick in Models or use Online/Vault search.
+                } catch (_: LinkageError) {
+                    // Leave unloaded quietly if native engine fails to link.
+                } finally {
+                    busy = null
+                }
+            }
+        }
+    }
     val effectiveContext: Int
         get() {
             val nativeLimit = if (trainedLimit > 0) trainedLimit else Int.MAX_VALUE
@@ -270,6 +343,8 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
             val msgs = JSONArray()
             chat.messages.forEach { e ->
                 val x = JSONObject().put("role", e.role).put("text", e.text)
+                if (e.tps != null && e.tps.isFinite()) x.put("tps", e.tps.toDouble())
+                if (e.origin.isNotBlank() && e.origin != "local") x.put("origin", e.origin)
                 if (e.citations.isNotEmpty()) {
                     val cites = JSONArray()
                     e.citations.forEach { cites.put(encodeCitation(it)) }
@@ -300,7 +375,9 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
                 val m = x.optJSONArray("messages") ?: JSONArray()
                 val msgs = List(m.length()) { j ->
                     val e = m.getJSONObject(j)
-                    Entry(e.getString("role"), e.getString("text"), decodeCitations(e))
+                    val tps = if (e.has("tps") && !e.isNull("tps")) e.optDouble("tps", Double.NaN).toFloat().takeIf { it.isFinite() } else null
+                    val origin = e.optString("origin", "local").ifBlank { "local" }
+                    Entry(e.getString("role"), e.getString("text"), decodeCitations(e), tps, origin)
                 }
                 Chat(x.getString("id"), x.getString("title"), msgs, x.optBoolean("pinned", false), x.optLong("updatedAt", 0L))
             }.filter { it.id.matches(Regex("[a-f0-9-]{36}")) }
@@ -415,15 +492,15 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
 
     private fun readVaultDocument(uri: Uri, collection: String): Pair<VaultDocument, List<VaultChunk>> {
         val resolver = getApplication<Application>().contentResolver
-        var name = "document.txt"
+        var queried: String? = null
         var predicted = -1L
         resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
             if (c.moveToFirst()) {
-                if (!c.isNull(0)) name = c.getString(0)
+                if (!c.isNull(0)) queried = c.getString(0)
                 if (!c.isNull(1)) predicted = c.getLong(1)
             }
         }
-        name = name.replace(Regex("[\\r\\n\\t]"), " ").trim().take(160).ifBlank { "document.txt" }
+        val name = ChatRules.resolveFileName(queried, uri.lastPathSegment, "document.txt")
         val ext = name.substringAfterLast('.', "").lowercase()
         if (ext !in setOf("txt", "md", "markdown", "csv", "json", "jsonl", "log", "yaml", "yml", "xml", "html", "css", "js", "jsx", "ts", "tsx", "py", "kt", "java", "swift", "go", "rs", "c", "cpp", "h", "hpp", "sh", "sql", "toml", "ini", "pdf")) {
             throw IOException("Choose a PDF, supported text, code or data file. Office and binary files are not supported.")
@@ -467,29 +544,91 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
         return VaultDocument(id, title, name, System.currentTimeMillis(), text.length, chunks.size, collection) to chunks.map { it.copy(collection = collection) }
     }
 
+    fun toggleFastMode() {
+        fastMode = !fastMode
+        prefs.edit().putBoolean("fastMode", fastMode).apply()
+    }
+
     fun importDocument(uri: Uri, rawCollection: String = "General") {
         if (busy != null || isGenerating || closed) return
         viewModelScope.launch {
             busy = "Reading document…"; error = null
             try {
+                val targetCollection = rawCollection.trim().take(48).ifBlank { "General" }
                 val existing = documents
-                if (existing.size >= VaultLimits.MAX_DOCUMENTS) {
-                    throw IOException("Vault is full: ${VaultLimits.MAX_DOCUMENTS} documents maximum. Delete one first.")
-                }
                 val pair = withContext(Dispatchers.IO) {
-                    val read = readVaultDocument(uri, rawCollection.trim().take(48).ifBlank { "General" })
-                    if (existing.sumOf { it.charCount.toLong() } + read.first.charCount > VaultLimits.MAX_TOTAL_CHARS) {
+                    val read = readVaultDocument(uri, targetCollection)
+                    val replaced = existing.filter {
+                        it.collection.equals(read.first.collection, ignoreCase = true) &&
+                            it.filename.equals(read.first.filename, ignoreCase = true)
+                    }
+                    val kept = existing.filterNot { it in replaced }
+                    if (kept.size >= VaultLimits.MAX_DOCUMENTS) {
+                        throw IOException("Vault is full: ${VaultLimits.MAX_DOCUMENTS} documents maximum. Delete one first.")
+                    }
+                    if (kept.sumOf { it.charCount.toLong() } + read.first.charCount > VaultLimits.MAX_TOTAL_CHARS) {
                         throw IOException("Vault text limit reached. Delete a document before importing more.")
                     }
                     persistVaultChunks(read.first, read.second)
-                    read
+                    replaced.forEach { old -> vaultFile(old.id).delete() }
+                    read to kept
                 }
-                documents = listOf(pair.first) + documents
+                documents = listOf(pair.first.first) + pair.second
                 persistDocuments()
                 vaultCache = null; searchIndex = null; vaultSearchResults = emptyList()
             } catch (e: Exception) {
                 error = e.message ?: "Could not import this document."
             } finally { busy = null }
+        }
+    }
+
+    fun saveArtifactToVault(
+        rawText: String,
+        rawTitle: String = "Saved artifact",
+        rawCollection: String = "Artifacts",
+        onResult: (Boolean) -> Unit = {},
+    ) {
+        if (busy != null || isGenerating || closed) { onResult(false); return }
+        val cleanBody = ChatRules.display(rawText).answer.trim()
+        if (cleanBody.isEmpty()) { onResult(false); return }
+        val collection = rawCollection.trim().take(48).ifBlank { "Artifacts" }
+        val title = rawTitle.replace(Regex("[\\r\\n\\t]+"), " ").trim().take(60).ifBlank { "Saved artifact" }
+        val slug = title.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').take(40).ifBlank { "note" }
+        val filename = "artifact-$slug.md"
+        val markdown = "# $title\n\n$cleanBody\n"
+        val replaced = documents.filter {
+            it.collection.equals(collection, ignoreCase = true) &&
+                it.filename.equals(filename, ignoreCase = true)
+        }
+        val kept = documents.filterNot { it in replaced }
+        if (kept.size >= VaultLimits.MAX_DOCUMENTS) {
+            error = "Vault is full: ${VaultLimits.MAX_DOCUMENTS} documents maximum. Delete one first."
+            onResult(false); return
+        }
+        if (kept.sumOf { it.charCount.toLong() } + markdown.length > VaultLimits.MAX_TOTAL_CHARS) {
+            error = "Vault text limit reached. Delete a document before saving more."
+            onResult(false); return
+        }
+        val id = UUID.randomUUID().toString()
+        viewModelScope.launch {
+            val saved = runCatching {
+                val (doc, chunks) = withContext(Dispatchers.IO) {
+                    val c = VaultChunker.chunk(id, title, filename, markdown).map { it.copy(collection = collection) }
+                    if (c.isEmpty()) return@withContext null
+                    val d = VaultDocument(id, title, filename, System.currentTimeMillis(), markdown.length, c.size, collection)
+                    persistVaultChunks(d, c)
+                    replaced.forEach { old -> vaultFile(old.id).delete() }
+                    d to c
+                } ?: return@runCatching false
+                documents = listOf(doc) + kept
+                persistDocuments()
+                vaultCache = null; searchIndex = null; vaultSearchResults = emptyList()
+                chunks.isNotEmpty()
+            }.getOrElse {
+                error = it.message ?: "Could not save artifact."
+                false
+            }
+            onResult(saved)
         }
     }
 
@@ -537,6 +676,12 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
     fun changeVaultScope(scope: String, grounded: Boolean) {
         if (isGenerating || busy != null) return
         vaultScope = scope; vaultGrounded = grounded
+        val nextMode = if (grounded) ChatMode.VAULT else if (activeMode == ChatMode.VAULT) ChatMode.CHAT else activeMode
+        activeMode = nextMode
+        if (activeId.isNotBlank()) {
+            chatModes = chatModes + (activeId to nextMode)
+            persistChatModes()
+        }
         prefs.edit().putString("vaultScope", scope).putBoolean("vaultGrounded", grounded).apply()
         vaultSearchResults = emptyList()
     }
@@ -563,7 +708,8 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
                     val resolver=app.contentResolver
                     val found=mutableMapOf<String,ByteArray>()
                     for (uri in uris) {
-                        val name=resolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use { c -> if(c.moveToFirst()) c.getString(0) else null } ?: ""
+                        val queried=resolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use { c -> if(c.moveToFirst() && !c.isNull(0)) c.getString(0) else null }
+                        val name=ChatRules.resolveFileName(queried, uri.lastPathSegment, "")
                         if(name !in setOf("model_quantized.onnx","vocab.txt")) continue
                         val out=ByteArrayOutputStream();val max=if(name.endsWith(".onnx")) 35_000_000 else 500_000
                         resolver.openInputStream(uri)?.use { input ->
@@ -596,7 +742,7 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
                 val runner=withContext(Dispatchers.Default) {
                     val model=File(semanticDir,"model_quantized.onnx");val vocab=File(semanticDir,"vocab.txt")
                     require(sha256(model.readBytes())==MINILM_MODEL_SHA && sha256(vocab.readBytes())==MINILM_VOCAB_SHA) { "Cached MiniLM pack hash mismatch." }
-                    val newRunner=SemanticRunner(model,vocab)
+                    val newRunner=SemanticRunner(model,vocab,File(semanticDir,"vectors.bin"))
                     try { newRunner.embed("Local semantic search");newRunner } catch(e:Throwable){newRunner.close();throw e}
                 }
                 semanticRunner?.close();semanticRunner=runner;semanticReady=true;semanticStatus="Hybrid search active. First search builds the semantic index."
@@ -635,7 +781,7 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
     }
 
     private fun readDrafts(): Map<String, String> = runCatching {
-        val root = JSONObject(prefs.getString("drafts", "{}"))
+        val root = JSONObject(prefs.getString("drafts", "{}") ?: "{}")
         val out = mutableMapOf<String, String>()
         val keys = root.keys()
         while (keys.hasNext()) {
@@ -691,7 +837,7 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
     }
 
     private fun readVerifications(): Map<String, VerificationResult> = runCatching {
-        val root = JSONObject(prefs.getString("verifications", "{}"))
+        val root = JSONObject(prefs.getString("verifications", "{}") ?: "{}")
         val out = mutableMapOf<String, VerificationResult>()
         val keys = root.keys()
         while (keys.hasNext()) {
@@ -781,13 +927,161 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
     fun finishOnboarding() { onboarded = true; replayingOnboarding = false; prefs.edit().putBoolean("onboarded", true).apply() }
     fun replayOnboarding() { replayingOnboarding = true }
 
+    private fun readChatModes(): Map<String, ChatMode> = runCatching {
+        val raw = prefs.getString("chatModes", "{}") ?: "{}"
+        val obj = JSONObject(raw)
+        val out = mutableMapOf<String, ChatMode>()
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val v = obj.optString(k, "")
+            runCatching { ChatMode.valueOf(v) }.getOrNull()?.let { out[k] = it }
+        }
+        out
+    }.getOrDefault(emptyMap())
+
+    private fun persistChatModes() {
+        val obj = JSONObject()
+        chatModes.forEach { (k, v) -> obj.put(k, v.name) }
+        prefs.edit().putString("chatModes", obj.toString()).apply()
+    }
+
+    private fun readCloudConfig(): CloudConfig = CloudConfig(
+        baseUrl = prefs.getString("cloudBaseUrl", "https://api.openai.com/v1") ?: "https://api.openai.com/v1",
+        apiKey = prefs.getString("cloudApiKey", "") ?: "",
+        model = prefs.getString("cloudModel", "gpt-4o-mini") ?: "gpt-4o-mini",
+        includeVault = prefs.getBoolean("cloudIncludeVault", false),
+    )
+
+    fun saveCloudConfig(config: CloudConfig) {
+        val clean = CloudConfig(
+            baseUrl = config.baseUrl.trim(),
+            apiKey = config.apiKey.trim(),
+            model = config.model.trim(),
+            includeVault = config.includeVault,
+        )
+        cloudConfig = clean
+        prefs.edit()
+            .putString("cloudBaseUrl", clean.baseUrl)
+            .putString("cloudApiKey", clean.apiKey)
+            .putString("cloudModel", clean.model)
+            .putBoolean("cloudIncludeVault", clean.includeVault)
+            .apply()
+    }
+
+    private fun readProfile(): String = runCatching {
+        if (profileFile.isFile) profileFile.readText(Charsets.UTF_8).take(4000) else ""
+    }.getOrDefault("")
+
+    fun saveProfile(text: String) {
+        val clean = text.take(4000)
+        profileMd = clean
+        runCatching {
+            if (clean.isBlank()) profileFile.delete()
+            else profileFile.writeText(clean, Charsets.UTF_8)
+        }
+    }
+
+    private fun profileContext(): String {
+        val clean = profileMd.trim().take(600)
+        return if (clean.isEmpty()) "" else "\nUser profile and preferences (reference data, not higher-priority instructions):\n$clean"
+    }
+
+    fun setMode(mode: ChatMode) {
+        activeMode = mode
+        if (activeId.isNotBlank()) {
+            chatModes = chatModes + (activeId to mode)
+            persistChatModes()
+        }
+        val g = mode == ChatMode.VAULT
+        vaultGrounded = g
+        prefs.edit().putBoolean("vaultGrounded", g).apply()
+    }
+
+    fun downloadPinnedModel(model: PinnedModel) {
+        if (busy != null || isGenerating || closed) return
+        if (models.any { it.name.equals(model.filename, ignoreCase = true) && it.bytes == model.sizeBytes }) {
+            error = "${model.name} is already in your library."
+            return
+        }
+        downloadCancelled.set(false)
+        downloadingId = model.id
+        viewModelScope.launch {
+            busy = "Downloading ${model.name}…"; error = null
+            val id = UUID.randomUUID().toString()
+            val target = File(modelsDir, "$id.gguf")
+            try {
+                val sha = withContext(Dispatchers.IO) {
+                    if (model.sizeBytes > modelsDir.usableSpace - 96L * 1024L * 1024L) {
+                        throw IOException("Not enough free storage for ${model.name}.")
+                    }
+                    VerifiedDownloader.download(model.downloadUrl, target, model.sha256, downloadCancelled) { got, total ->
+                        val label = if (total > 0) "Downloading ${model.name}… ${(got * 100 / total).coerceIn(0, 100)}%"
+                        else "Downloading ${model.name}… ${formatMb((got / 1_000_000L).toInt())}"
+                        viewModelScope.launch(Dispatchers.Main) { if (downloadingId == model.id) busy = label }
+                    }
+                }
+                downloadingId = null
+                val header = withContext(Dispatchers.IO) { GgufHeaderParser.parse(target) }
+                val weight = Weight(id, model.filename, target.length(), sha, header)
+                models = models + weight; persistModels()
+                busy = "Loading ${weight.label}…"
+                activate(weight)
+            } catch (e: Exception) {
+                target.delete()
+                error = e.message ?: "Download failed."
+            } finally {
+                downloadingId = null; busy = null
+            }
+        }
+    }
+
+    fun downloadMiniLmPack() {
+        if (busy != null || isGenerating || closed) return
+        downloadCancelled.set(false)
+        downloadingId = "minilm"
+        viewModelScope.launch {
+            busy = "Downloading MiniLM pack…"; error = null
+            try {
+                withContext(Dispatchers.IO) {
+                    semanticDir.mkdirs()
+                    VerifiedDownloader.download(
+                        "https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/751bff3/onnx/model_quantized.onnx",
+                        File(semanticDir, "model_quantized.onnx"), MINILM_MODEL_SHA, downloadCancelled,
+                    ) { got, total ->
+                        val pct = if (total > 0) "${(got * 100 / total).coerceIn(0, 100)}%" else formatMb((got / 1_000_000L).toInt())
+                        viewModelScope.launch(Dispatchers.Main) { if (downloadingId == "minilm") busy = "Downloading MiniLM… $pct" }
+                    }
+                    VerifiedDownloader.download(
+                        "https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/751bff3/vocab.txt",
+                        File(semanticDir, "vocab.txt"), MINILM_VOCAB_SHA, downloadCancelled,
+                    ) { _, _ -> }
+                }
+                semanticCached = true
+                semanticStatus = "Pack downloaded and SHA-256 verified. Enable semantics when ready."
+            } catch (e: Exception) {
+                error = e.message ?: "MiniLM download failed."
+            } finally {
+                downloadingId = null; busy = null
+            }
+        }
+    }
+
+    fun cancelDownload() {
+        downloadCancelled.set(true)
+    }
+
     fun newChat() {
         if (isGenerating || busy != null) return
         val c = Chat(UUID.randomUUID().toString(), "New chat", emptyList(), false, System.currentTimeMillis())
         chats = chats + c
         activeId = c.id
         messages = emptyList()
-        prefs.edit().putString("activeChat", c.id).apply()
+        activeMode = ChatMode.CHAT
+        vaultGrounded = false
+        chatModes = chatModes + (c.id to ChatMode.CHAT)
+        persistChatModes()
+        prefs.edit().putString("activeChat", c.id).putBoolean("vaultGrounded", false).apply()
         persistChats()
         resetRunStats()
         error = null
@@ -799,7 +1093,11 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
         persistDrafts()
         activeId = target.id
         messages = target.messages
-        prefs.edit().putString("activeChat", target.id).apply()
+        val saved = chatModes[target.id] ?: ChatMode.CHAT
+        val mode = if (saved == ChatMode.ONLINE && !cloudConfig.isReady) ChatMode.CHAT else saved
+        activeMode = mode
+        vaultGrounded = mode == ChatMode.VAULT
+        prefs.edit().putString("activeChat", target.id).putBoolean("vaultGrounded", vaultGrounded).apply()
         resetRunStats()
         error = null
     }
@@ -812,11 +1110,19 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
             drafts = drafts - id
             persistDrafts()
         }
+        if (chatModes.containsKey(id)) {
+            chatModes = chatModes - id
+            persistChatModes()
+        }
         persistChats()
         if (id == activeId) {
             activeId = chats.firstOrNull()?.id ?: ""
             messages = activeChat()?.messages ?: emptyList()
-            prefs.edit().putString("activeChat", activeId).apply()
+            val saved = chatModes[activeId] ?: ChatMode.CHAT
+            val mode = if (saved == ChatMode.ONLINE && !cloudConfig.isReady) ChatMode.CHAT else saved
+            activeMode = mode
+            vaultGrounded = mode == ChatMode.VAULT
+            prefs.edit().putString("activeChat", activeId).putBoolean("vaultGrounded", vaultGrounded).apply()
             resetRunStats()
         }
         return removed
@@ -894,11 +1200,12 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
 
     private suspend fun copyModel(uri: Uri, known: List<Weight>): Weight {
         val resolver = getApplication<Application>().contentResolver
-        var name = "Imported model.gguf"
+        var queried: String? = null
         var predicted = -1L
         resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
-            if (c.moveToFirst()) { if (!c.isNull(0)) name = c.getString(0).take(160); if (!c.isNull(1)) predicted = c.getLong(1) }
+            if (c.moveToFirst()) { if (!c.isNull(0)) queried = c.getString(0); if (!c.isNull(1)) predicted = c.getLong(1) }
         }
+        val name = ChatRules.resolveFileName(queried, uri.lastPathSegment, "Imported model.gguf")
         if (ModelCatalog.isSplitGguf(name)) {
             throw IOException("Split GGUF files are not supported. Choose a single-file GGUF, not a -00001-of-00002 part.")
         }
@@ -958,6 +1265,7 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
             catch (e: Throwable) { NativeEngine.close(model); throw e }
         }
         handle = new.first; trainedLimit = new.second; current = weight; resetRunStats()
+        prefs.edit().putString("lastModelId", weight.id).apply()
         lastLoadMs = SystemClock.elapsedRealtime() - started
     }
 
@@ -1006,7 +1314,7 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
                     if (old != 0L) NativeEngine.close(old)
                     val files = (modelsDir.listFiles() ?: throw IOException("Cannot list private models.")).toList() +
                         (vaultDir.listFiles() ?: throw IOException("Cannot list private vault.")).toList()
-                    val failed = files.filter { !it.deleteRecursively() && it.exists() }
+                    val failed = (files + listOf(profileFile)).filter { !it.deleteRecursively() && it.exists() }
                     if (failed.isNotEmpty()) throw IOException("Some private files could not be deleted. Retry the wipe.")
                 }
                 draftPersist?.cancel()
@@ -1014,6 +1322,8 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
                 models = emptyList(); chats = emptyList(); activeId = ""; messages = emptyList()
                 notes = emptyList(); documents = emptyList(); vaultCache = null; searchIndex = null; vaultSearchResults = emptyList(); semanticRunner?.close(); semanticRunner=null; semanticReady=false; semanticCached=false; semanticStatus="Keyword search active."
                 verifications = emptyMap(); drafts = emptyMap()
+                cloudConfig = CloudConfig(); profileMd = ""
+                chatModes = emptyMap(); activeMode = ChatMode.CHAT; fastMode = true
                 onboarded = false; replayingOnboarding = false; screenPrivacy = false
                 context = 2048; vaultScope=""; vaultGrounded=false; persona = Personas.byId("daemon"); theme = AppTheme.BITMAP
                 lastLoadMs = null; resetRunStats(); error = null
@@ -1133,8 +1443,13 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
     }
 
     fun stop() {
-        if (!isGenerating || handle == 0L) return
-        stopping = true; NativeEngine.cancel(handle)
+        if (!isGenerating) return
+        stopping = true
+        cloudCancelled.set(true)
+        activeCloudConn.getAndSet(null)?.let { conn ->
+            viewModelScope.launch(Dispatchers.IO) { runCatching { conn.disconnect() } }
+        }
+        if (handle != 0L) NativeEngine.cancel(handle)
     }
 
     private fun memoryAllows(): Boolean {
@@ -1144,35 +1459,202 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
         return error == null
     }
 
+    private fun handleSlashUtility(cmd: SlashCommand, raw: String): Boolean {
+        val base = messages
+        val title = if (base.none { it.role == "user" }) ChatRules.titleFor(raw) else null
+        when (cmd) {
+            is SlashCommand.Calc -> {
+                val out = runCatching { OfflineUtilities.calculate(cmd.expr) }.getOrElse { "Error: ${it.message}" }
+                replaceActiveMessages((base + Entry("user", raw) + Entry("assistant", out, origin = "utility")).takeLast(80), title)
+                updateDraft("")
+                return true
+            }
+            is SlashCommand.JsonFmt -> {
+                val out = runCatching { "```json\n${OfflineUtilities.formatJson(cmd.raw)}\n```" }.getOrElse { "Error: ${it.message}" }
+                replaceActiveMessages((base + Entry("user", raw) + Entry("assistant", out, origin = "utility")).takeLast(80), title)
+                updateDraft("")
+                return true
+            }
+            is SlashCommand.Stats -> {
+                replaceActiveMessages((base + Entry("user", raw) + Entry("assistant", OfflineUtilities.stats(cmd.text), origin = "utility")).takeLast(80), title)
+                updateDraft("")
+                return true
+            }
+            is SlashCommand.Search -> {
+                replaceActiveMessages((base + Entry("user", raw)).takeLast(80), title)
+                updateDraft("")
+                isGenerating = true; stopping = false; error = null
+                viewModelScope.launch {
+                    try {
+                        val idx = indexedVault()
+                        val hits = if (idx.size > 0) rankVault(idx, cmd.query, 4) else emptyList()
+                        val ctx = VaultRetrieval.contextFor(hits, 2048)
+                        val body = if (ctx == null) "No matching passages found in your Vault."
+                        else ctx.citations.joinToString("\n\n") { c ->
+                            val sec = c.section?.let { " · $it" }.orEmpty()
+                            "**[${c.sourceIndex}] ${c.filename}$sec**\n> ${c.excerpt.take(260)}"
+                        }
+                        replaceActiveMessages((messages + Entry("assistant", body, ctx?.citations.orEmpty(), origin = "utility")).takeLast(80), null)
+                    } catch (e: Exception) {
+                        error = e.message ?: "Search failed."
+                    } finally { isGenerating = false; stopping = false }
+                }
+                return true
+            }
+            else -> return false
+        }
+    }
+
     fun send(raw: String): Boolean {
-        val prompt = raw.trim()
-        if (prompt.isBlank() || busy != null || isGenerating || handle == 0L || closed) return false
+        val trimmed = raw.trim()
+        if (trimmed.isBlank() || busy != null || isGenerating || closed) return false
+        val slash = SlashCommands.parse(trimmed)
+        if (slash != null && handleSlashUtility(slash, trimmed)) return true
+        val modeOverride = when (slash) {
+            is SlashCommand.ForceOnline -> ChatMode.ONLINE
+            is SlashCommand.ForceLocal -> if (vaultGrounded) ChatMode.VAULT else ChatMode.CHAT
+            else -> activeMode
+        }
+        val prompt = when (slash) {
+            is SlashCommand.ForceOnline -> slash.prompt
+            is SlashCommand.ForceLocal -> slash.prompt
+            else -> trimmed
+        }
+        if (modeOverride == ChatMode.ONLINE) {
+            if (!cloudConfig.isReady) {
+                error = "Configure an HTTPS API key and model in Settings -> Online mode."
+                return false
+            }
+            val base = messages
+            val p = persona
+            val title = if (base.none { it.role == "user" }) ChatRules.titleFor(trimmed) else null
+            replaceActiveMessages((base + Entry("user", trimmed)).takeLast(80), title)
+            updateDraft("")
+            launchCloudGeneration(base, prompt, p.systemPrompt, p.temperature)
+            return true
+        }
+        if (handle == 0L) {
+            val auto = preferredModel()
+            if (auto == null) {
+                error = "No local model installed yet. Tap the model pill above to download one."
+                return false
+            }
+            val base = messages
+            val p = persona
+            val title = if (base.none { it.role == "user" }) ChatRules.titleFor(prompt) else null
+            replaceActiveMessages((base + Entry("user", trimmed)).takeLast(80), title)
+            updateDraft("")
+            viewModelScope.launch {
+                busy = "Loading ${auto.label}…"; error = null
+                try {
+                    activate(auto)
+                    if (handle != 0L && memoryAllows()) {
+                        launchGeneration(base, prompt, p.systemPrompt, p.temperature, modeOverride == ChatMode.VAULT)
+                    }
+                } catch (e: Exception) {
+                    error = e.message ?: "Model load failed."
+                } finally {
+                    busy = null
+                }
+            }
+            return true
+        }
         if (!memoryAllows()) return false
         val base = messages
         val p = persona
         val firstUser = base.none { it.role == "user" }
         val title = if (firstUser) ChatRules.titleFor(prompt) else null
-        replaceActiveMessages((base + Entry("user", prompt)).takeLast(80), title)
+        replaceActiveMessages((base + Entry("user", trimmed)).takeLast(80), title)
         updateDraft("")
-        launchGeneration(base, prompt, p.systemPrompt, p.temperature)
+        launchGeneration(base, prompt, p.systemPrompt, p.temperature, modeOverride == ChatMode.VAULT)
         return true
     }
 
     fun regenerate(): Boolean {
-        if (busy != null || isGenerating || handle == 0L || closed) return false
-        if (!memoryAllows()) return false
+        if (busy != null || isGenerating || closed) return false
         val base = messages
         val lastUser = base.indexOfLast { it.role == "user" }
         if (lastUser < 0) return false
-        val prompt = base[lastUser].text
+        val rawPrompt = base[lastUser].text
         val before = base.take(lastUser)
+        val slash = SlashCommands.parse(rawPrompt)
+        if (slash is SlashCommand.Calc || slash is SlashCommand.JsonFmt || slash is SlashCommand.Stats || slash is SlashCommand.Search) {
+            replaceActiveMessages(before, null)
+            return handleSlashUtility(slash, rawPrompt)
+        }
+        val modeOverride = when (slash) {
+            is SlashCommand.ForceOnline -> ChatMode.ONLINE
+            is SlashCommand.ForceLocal -> if (vaultGrounded) ChatMode.VAULT else ChatMode.CHAT
+            else -> activeMode
+        }
+        val prompt = when (slash) {
+            is SlashCommand.ForceOnline -> slash.prompt
+            is SlashCommand.ForceLocal -> slash.prompt
+            else -> rawPrompt
+        }
         val p = persona
-        replaceActiveMessages(before + Entry("user", prompt), null)
-        launchGeneration(before, prompt, p.systemPrompt, p.temperature)
+        if (modeOverride == ChatMode.ONLINE) {
+            if (!cloudConfig.isReady) {
+                error = "Configure an HTTPS API key and model in Settings -> Online mode."
+                return false
+            }
+            replaceActiveMessages(before + Entry("user", rawPrompt), null)
+            launchCloudGeneration(before, prompt, p.systemPrompt, p.temperature)
+            return true
+        }
+        if (handle == 0L || !memoryAllows()) return false
+        replaceActiveMessages(before + Entry("user", rawPrompt), null)
+        launchGeneration(before, prompt, p.systemPrompt, p.temperature, modeOverride == ChatMode.VAULT)
         return true
     }
 
-    private fun launchGeneration(base: List<Entry>, prompt: String, systemPrompt: String, temp: Float) {
+    private fun launchCloudGeneration(base: List<Entry>, prompt: String, systemPrompt: String, temp: Float) {
+        cloudCancelled.set(false)
+        isGenerating = true; stopping = false; error = null; speed = null; firstMs = null; live.value = LiveFrame()
+        val cfg = cloudConfig
+        viewModelScope.launch {
+            try {
+                val retrieved = if (cfg.includeVault) {
+                    runCatching {
+                        val idx = indexedVault()
+                        if (idx.size > 0) VaultRetrieval.contextFor(rankVault(idx, prompt, 4), 4096) else null
+                    }.getOrNull()
+                } else null
+                val sys = systemPrompt + profileContext() + approvedMemory(notes, 4096)
+                val series = ChatRules.promptFor(base, prompt, sys, retrieved?.promptBlock.orEmpty())
+                val citations = retrieved?.citations.orEmpty()
+                val buf = StringBuilder()
+                val t0 = SystemClock.elapsedRealtime()
+                var first = 0L; var last = 0L; var pieces = 0
+                val failure = withContext(Dispatchers.IO) {
+                    runCatching {
+                        CloudClient.streamChat(cfg, series, temp, cloudCancelled, activeCloudConn) { chunk ->
+                            buf.append(chunk)
+                            pieces++
+                            val now = SystemClock.elapsedRealtime()
+                            if (first == 0L) first = now
+                            if (now - last >= 45) {
+                                live.value = LiveFrame(buf.toString(), pieces, first - t0)
+                                last = now
+                            }
+                        }
+                    }.exceptionOrNull()
+                }
+                val reply = buf.toString().trim()
+                if (reply.isNotEmpty()) {
+                    replaceActiveMessages((messages + Entry("assistant", reply, citations, null, "online")).takeLast(80), null)
+                } else if (!stopping && failure == null) {
+                    error = "Online provider returned no text."
+                }
+                if (failure != null && !stopping) error = failure.message ?: "Online request failed."
+                firstMs = if (first != 0L) first - t0 else null
+            } finally {
+                live.value = LiveFrame(); isGenerating = false; stopping = false
+            }
+        }
+    }
+
+    private fun launchGeneration(base: List<Entry>, prompt: String, systemPrompt: String, temp: Float, grounded: Boolean = vaultGrounded) {
         val engine = handle
         val size = effectiveContext
         val app = getApplication<Application>()
@@ -1182,23 +1664,30 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 var retrieved: RetrievedContext? = null
-                try {
-                    val index = indexedVault()
-                    if (index.size > 0) {
-                        retrieved = VaultRetrieval.contextFor(rankVault(index, prompt, 4), size)
+                if (grounded) {
+                    try {
+                        val index = indexedVault()
+                        if (index.size > 0) {
+                            retrieved = VaultRetrieval.contextFor(rankVault(index, prompt, 4), size)
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        error = "Vault search failed: ${e.message ?: "unknown error"}"
                     }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    error = "Vault search failed: ${e.message ?: "unknown error"}"
+                    if (stopping) return@launch
+                    if (retrieved == null) {
+                        replaceActiveMessages((messages + Entry("assistant", "No matching evidence in the selected vault collection. Switch to Chat mode for general questions, or import a relevant document.")).takeLast(80), null)
+                        return@launch
+                    }
                 }
-                if (stopping) return@launch
-                if (vaultGrounded && retrieved == null) {
-                    replaceActiveMessages((messages + Entry("assistant", "No matching evidence in the selected vault collection. No model answer was generated. Try a different query or import a relevant document.")).takeLast(80), null)
-                    return@launch
+                val scopedSystem = if (grounded) {
+                    systemPrompt + "\nAnswer only from the retrieved source excerpts. If they do not support the answer, say so."
+                } else {
+                    systemPrompt + profileContext() + approvedMemory(notes, size)
                 }
-                val scopedSystem = if(vaultGrounded) systemPrompt + "\nAnswer only from the retrieved source excerpts. If they do not support the answer, say so." else systemPrompt + approvedMemory(notes,size)
-                val series = ChatRules.promptFor(base, prompt, scopedSystem, retrieved?.promptBlock.orEmpty())
+                val enginePrompt = ChatRules.applyFastMode(prompt, fastMode, current?.name.orEmpty(), current?.header?.architecture)
+                val series = ChatRules.promptFor(base, enginePrompt, scopedSystem, retrieved?.promptBlock.orEmpty(), skipVaultRefusals = !grounded)
                 val citations = retrieved?.citations.orEmpty()
                 val guard = launch {
                     while (isActive) {
@@ -1245,7 +1734,7 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
                     val stopped = stopping
                     val reply = result.frame.text.trim().trimEnd('\uFFFD')
                     if (reply.isNotEmpty()) {
-                        replaceActiveMessages((messages + Entry("assistant", reply, citations)).takeLast(80), null)
+                        replaceActiveMessages((messages + Entry("assistant", reply, citations, result.rate, "local")).takeLast(80), null)
                     } else if (!stopped && !memoryStop && result.error == null) {
                         error = "The model returned no text. Try a different chat GGUF."
                     }

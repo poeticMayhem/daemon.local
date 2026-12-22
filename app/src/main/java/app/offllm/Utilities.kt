@@ -17,5 +17,13 @@ internal object OfflineUtilities {
         fun factor():Double {if(eat('+'))return factor();if(eat('-'))return -factor();if(eat('(')){val a=expr();require(eat(')')){"Missing closing parenthesis."};return a}
             val m=Regex("^(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?").find(s.substring(i))?:error("Expected a number."); i+=m.value.length;return m.value.toDouble()}
     }
+    fun formatJson(raw: String): String {
+        val trimmed = raw.trim()
+        return when {
+            trimmed.startsWith("{") -> org.json.JSONObject(trimmed).toString(2)
+            trimmed.startsWith("[") -> org.json.JSONArray(trimmed).toString(2)
+            else -> throw IllegalArgumentException("Input must be a JSON object or array.")
+        }
+    }
     fun stats(s:String) = "Characters: ${s.codePointCount(0,s.length)}\nWords: ${Regex("\\S+").findAll(s).count()}\nLines: ${if(s.isEmpty())0 else s.split(Regex("\\r\\n|\\n|\\r")).size}\nUTF-8 bytes: ${s.toByteArray().size}"
 }

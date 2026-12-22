@@ -15,7 +15,8 @@ ENGINE="$PWD/build/upstream/llama.cpp-$REV"
 if [[ ! -f "$ENGINE/CMakeLists.txt" ]]; then mkdir -p build/upstream; tar -xzf "$ARC" -C build/upstream; fi
 "$CMAKE" -S app/src/main/cpp -B "build/engine-$ABI" -GNinja -DCMAKE_MAKE_PROGRAM="$(command -v "$NINJA")" \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
-    -DANDROID_ABI="$ABI" -DANDROID_PLATFORM=android-26 -DANDROID_STL=c++_static -DENGINE_SOURCE="$ENGINE"
+    -DANDROID_ABI="$ABI" -DANDROID_PLATFORM=android-26 -DANDROID_STL=c++_static -DENGINE_SOURCE="$ENGINE" \
+    -DOFFLLM_ARM_ARCH="${OFFLLM_ARM_ARCH:-}"
 "$CMAKE" --build "build/engine-$ABI" --target offllm --parallel "${OFFLLM_JOBS:-4}"
 mkdir -p "app/build/offllm-libs/$ABI"
 cp "build/engine-$ABI/liboffllm.so" "app/build/offllm-libs/$ABI/"

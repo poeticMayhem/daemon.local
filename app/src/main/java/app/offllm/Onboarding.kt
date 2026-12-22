@@ -48,11 +48,11 @@ private val ACT_TITLES = listOf(
     "Meet your local dæmon.",
 )
 private val ACT_BODIES = listOf(
-    "Your phone does the thinking. No account, no queue, and no round trip to someone else’s datacenter.",
-    "Dæmon.Local has no internet permission and no telemetry. Your chats and imported models stay in private storage on this phone.",
-    "The inference engine travels with you. Airplane mode is not a limitation — it is the point.",
-    "Reasoning models think in the open. Watch the steps stream live, then fold them away when the answer arrives.",
-    "Import a GGUF model, pick a context window, and start. Choose the look you want — you can switch it any time.",
+    "Your phone does the thinking. Offline by default, cited answers from your own PDFs, and HTTPS-only when you enable Online mode.",
+    "Dæmon.Local has no telemetry or hidden uploads. Your chats, vault docs, and models stay in private storage on this phone; Online mode and pinned downloads use HTTPS only.",
+    "The inference engine travels with you. Airplane mode is not a limitation: it is the point.",
+    "Reasoning models think in the open. Watch the steps stream live, or switch to Fast mode for quick document lookups.",
+    "Import a GGUF model, drop your PDFs into Vault, and start. Choose the look you want: you can switch it any time.",
 )
 
 @Composable

@@ -13,10 +13,20 @@
 
 struct Engine {
     llama_model * model;
+    llama_context * ctx = nullptr;
+    int ctx_capacity = 0;
+    std::vector<llama_token> cached_tokens;
     std::atomic<bool> cancelled{false};
     int used=0, capacity=0, omitted=0, reserve=0;
     explicit Engine(llama_model * m): model(m) {}
-    ~Engine() { llama_model_free(model); }
+    void resetCache() {
+        cached_tokens.clear();
+        if (ctx) llama_memory_clear(llama_get_memory(ctx), false);
+    }
+    ~Engine() {
+        if (ctx) llama_free(ctx);
+        llama_model_free(model);
+    }
 };
 static std::string stringOf(JNIEnv *env, jstring value) {
     if (!value) return {};
@@ -147,13 +157,23 @@ Java_app_offllm_NativeEngine_generate(JNIEnv * env, jclass, jlong pointer, jobje
         if (remainingIndex>=count-1) {fail(env,"The last message is too long for the selected context. Shorten it or increase the context in Models.");return;}
         remainingIndex=std::min(count-1,remainingIndex+2);
     }
-    auto cp=llama_context_default_params();
-    cp.n_ctx=ctx; cp.n_batch=256; cp.n_ubatch=128;
-    cp.n_threads=std::clamp(static_cast<int>(std::thread::hardware_concurrency()),2,4);
-    cp.n_threads_batch=cp.n_threads;
-    cp.abort_callback=aborted; cp.abort_callback_data=e;
-    std::unique_ptr<llama_context,decltype(&llama_free)> context(llama_init_from_model(e->model,cp),llama_free);
-    if(!context){fail(env,"Not enough memory for this context. Try 1024 tokens or a smaller model.");return;}
+    if (!e->ctx || e->ctx_capacity != ctx) {
+        if (e->ctx) {
+            llama_free(e->ctx);
+            e->ctx = nullptr;
+            e->ctx_capacity = 0;
+        }
+        e->cached_tokens.clear();
+        auto cp=llama_context_default_params();
+        cp.n_ctx=ctx; cp.n_batch=256; cp.n_ubatch=128;
+        cp.n_threads=std::clamp(static_cast<int>(std::thread::hardware_concurrency()),2,4);
+        cp.n_threads_batch=cp.n_threads;
+        cp.flash_attn_type=LLAMA_FLASH_ATTN_TYPE_AUTO;
+        cp.abort_callback=aborted; cp.abort_callback_data=e;
+        e->ctx = llama_init_from_model(e->model,cp);
+        if(!e->ctx){fail(env,"Not enough memory for this context. Try 1024 tokens or a smaller model.");return;}
+        e->ctx_capacity = ctx;
+    }
     std::unique_ptr<llama_sampler,decltype(&llama_sampler_free)> sampler(
         llama_sampler_chain_init(llama_sampler_chain_default_params()),llama_sampler_free);
     const float heat = (temperature != temperature) ? .55f : std::clamp(static_cast<float>(temperature), 0.0f, 1.5f);
@@ -165,14 +185,34 @@ Java_app_offllm_NativeEngine_generate(JNIEnv * env, jclass, jlong pointer, jobje
     const jclass klass=env->GetObjectClass(sink);
     const jmethodID emit=env->GetMethodID(klass,"emit","([B)V");
     if(!emit)return;
-    for (size_t i=0;i<tokens.size() && !e->cancelled.load();i+=256){
+    llama_memory_t mem = llama_get_memory(e->ctx);
+    size_t common = 0;
+    const size_t max_common = tokens.size() > 1 ? tokens.size() - 1 : 0;
+    while (common < max_common && common < e->cached_tokens.size() && e->cached_tokens[common] == tokens[common]) {
+        common++;
+    }
+    if (common > 0) {
+        if (!llama_memory_seq_rm(mem, 0, static_cast<llama_pos>(common), -1)) {
+            llama_memory_clear(mem, false);
+            common = 0;
+        }
+    } else {
+        llama_memory_clear(mem, false);
+    }
+    for (size_t i=common;i<tokens.size() && !e->cancelled.load();i+=256){
         auto chunk=std::min<size_t>(256,tokens.size()-i);
-        if(llama_decode(context.get(),llama_batch_get_one(tokens.data()+i,chunk))!=0){
+        if(llama_decode(e->ctx,llama_batch_get_one(tokens.data()+i,chunk))!=0){
+            e->resetCache();
             if(!e->cancelled.load())fail(env,"Inference stopped during prompt processing.");return;
         }
     }
+    if (e->cancelled.load()) {
+        e->resetCache();
+        return;
+    }
+    e->cached_tokens = tokens;
     for(int i=0;i<outLimit && !e->cancelled.load();i++){
-        llama_token id=llama_sampler_sample(sampler.get(),context.get(),-1);
+        llama_token id=llama_sampler_sample(sampler.get(),e->ctx,-1);
         if(llama_vocab_is_eog(vocab,id))break;
         char tiny[256];
         int n=llama_token_to_piece(vocab,id,tiny,sizeof(tiny),0,false);
@@ -181,15 +221,20 @@ Java_app_offllm_NativeEngine_generate(JNIEnv * env, jclass, jlong pointer, jobje
         if(n<0){big.resize(-n);out=big.data(); n=llama_token_to_piece(vocab,id,out,big.size(),0,false);}
         if(n>0){
             jbyteArray bytes=env->NewByteArray(n);
-            if(!bytes)return;
+            if(!bytes){e->resetCache();return;}
             env->SetByteArrayRegion(bytes,0,n,reinterpret_cast<jbyte *>(out));
             env->CallVoidMethod(sink,emit,bytes);
             env->DeleteLocalRef(bytes);
-            if(env->ExceptionCheck())return;
+            if(env->ExceptionCheck()){e->resetCache();return;}
         }
-        if(llama_decode(context.get(),llama_batch_get_one(&id,1))!=0){
+        if(llama_decode(e->ctx,llama_batch_get_one(&id,1))!=0){
+            e->resetCache();
             if(!e->cancelled.load())fail(env,"Inference stopped during generation.");return;
         }
+        e->cached_tokens.push_back(id);
+    }
+    if (e->cancelled.load()) {
+        e->resetCache();
     }
 }
 
