@@ -191,10 +191,16 @@ internal fun VaultSheet(vm: ChatStore, onClose: () -> Unit, palette: Palette) {
             VaultSectionLabel("OPTIONAL SEMANTIC SEARCH", palette)
             Text(vm.semanticStatus, fontSize = 12.sp, color = palette.muted)
             TextButton(onClick = { semanticPicker.launch(arrayOf("application/octet-stream","text/plain","*/*")) }, enabled = !locked) { Text("Import MiniLM pack (ONNX + vocab)") }
+            if (!vm.semanticCached) {
+                TextButton(onClick = { vm.downloadMiniLmPack() }, enabled = !locked) { Text("Download MiniLM pack (23 MB, SHA-256 verified)") }
+            }
+            if (vm.downloadingId == "minilm") {
+                TextButton(onClick = { vm.cancelDownload() }) { Text("Cancel download") }
+            }
             if (vm.semanticCached && !vm.semanticReady) TextButton(onClick = { vm.enableSemantic() }, enabled = !locked) { Text("Enable semantic search") }
             if (vm.semanticReady) TextButton(onClick = { vm.disableSemantic() }, enabled = !locked) { Text("Use keyword search only") }
             if (vm.semanticCached) TextButton(onClick = { vm.disableSemantic(true) }, enabled = !locked) { Text("Remove embedding pack") }
-            Text("Use model_quantized.onnx and vocab.txt from Xenova/all-MiniLM-L6-v2 revision 751bff3. Size and SHA-256 are checked. Max 128 passages for semantic mode.", color = palette.muted, fontSize = 11.sp)
+            Text("Use model_quantized.onnx and vocab.txt from Xenova/all-MiniLM-L6-v2 revision 751bff3. Size and SHA-256 are checked.", color = palette.muted, fontSize = 11.sp)
             VaultSectionLabel("UTILITIES · NO MODEL", palette)
             OutlinedTextField(value = toolInput, onValueChange = { toolInput = it.take(16000) }, label = { Text("Arithmetic, JSON or text") }, modifier = Modifier.fillMaxWidth())
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
