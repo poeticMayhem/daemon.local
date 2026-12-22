@@ -53,14 +53,20 @@ private fun charsLabel(n: Int): String =
     if (n >= 1_000) String.format(Locale.US, "%.1fk chars", n / 1000.0) else "$n chars"
 
 @Composable
-internal fun VaultPill(count: Int, palette: Palette, onClick: () -> Unit) {
+internal fun VaultPill(count: Int, palette: Palette, grounded: Boolean = false, scope: String = "", onClick: () -> Unit) {
+    val label = when {
+        grounded && scope.isNotBlank() -> "Grounded · $scope"
+        grounded -> "Grounded · $count"
+        scope.isNotBlank() -> "Vault · $scope"
+        else -> "Vault $count"
+    }
     Row(
-        Modifier.clip(CircleShape).background(palette.surface.copy(alpha = .86f))
+        Modifier.clip(CircleShape).background(if (grounded) palette.tint.copy(alpha = .16f) else palette.surface.copy(alpha = .86f))
             .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text("▤", color = palette.tint, fontSize = 10.sp)
-        Text("Vault $count", color = palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, color = if (grounded) palette.tint else palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

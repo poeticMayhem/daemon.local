@@ -70,4 +70,12 @@ class ChatRulesTest {
         assertEquals("hello", ChatRules.snippet(listOf(Entry("user", "hello"))))
         assertEquals("", ChatRules.snippet(emptyList()))
     }
+    @Test fun fastModeAppendsNoThinkOnlyForQwen3() {
+        assertEquals("Check page 1 /no_think", ChatRules.applyFastMode("Check page 1", true, "Qwen3-1.7B-Q4_K_M.gguf", "qwen3"))
+        assertEquals("Check page 1 /no_think", ChatRules.applyFastMode("Check page 1", true, "custom.gguf", "qwen3"))
+        assertEquals("Check page 1", ChatRules.applyFastMode("Check page 1", false, "Qwen3-1.7B-Q4_K_M.gguf", "qwen3"))
+        assertEquals("Check page 1 /no_think", ChatRules.applyFastMode("Check page 1 /no_think", true, "Qwen3-1.7B-Q4_K_M.gguf", "qwen3"))
+        assertEquals("Check page 1 /think", ChatRules.applyFastMode("Check page 1 /think", true, "Qwen3-1.7B-Q4_K_M.gguf", "qwen3"))
+        assertEquals("Check page 1", ChatRules.applyFastMode("Check page 1", true, "SmolLM2-360M-Instruct-Q4_K_M.gguf", "llama"))
+    }
 }

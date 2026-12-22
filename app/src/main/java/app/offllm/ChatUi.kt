@@ -257,6 +257,10 @@ internal fun ChatScreen(vm: ChatStore) {
                             entry = item, streaming = false, palette = palette,
                             onCopy = { text -> clipboard.setText(AnnotatedString(text)) },
                             onShare = { text -> shareText(context, text) },
+                            onSaveToVault = if (item.role == "assistant" && !vm.isGenerating && busy == null) ({
+                                val title = messages.getOrNull(idx - 1)?.takeIf { it.role == "user" }?.text?.let { ChatRules.titleFor(it) } ?: "Saved artifact"
+                                vm.saveArtifactToVault(ChatExport.answerWithSources(item), title)
+                            }) else null,
                             onRegenerate = if (last && item.role == "assistant" && !vm.isGenerating && busy == null) ({ vm.regenerate() }) else null,
                         )
                     }
@@ -271,7 +275,9 @@ internal fun ChatScreen(vm: ChatStore) {
             Row(Modifier.fillMaxWidth().padding(top = 7.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 PersonaPill(vm.persona, palette) { focus.clearFocus(); personasSheet = true }
                 Spacer(Modifier.width(7.dp))
-                VaultPill(vm.documents.size, palette) { focus.clearFocus(); vaultSheet = true }
+                VaultPill(vm.documents.size, palette, grounded = vm.vaultGrounded, scope = vm.vaultScope) { focus.clearFocus(); vaultSheet = true }
+                Spacer(Modifier.width(7.dp))
+                FastModePill(vm.fastMode, palette) { vm.toggleFastMode() }
                 Spacer(Modifier.weight(1f))
                 val metric = vm.speed?.let { "$it tok/s" } ?: vm.firstMs?.let { "$it ms to first token" }
                 if (metric != null) {
@@ -550,6 +556,17 @@ private fun PersonaPill(persona: Persona, palette: Palette, onClick: () -> Unit)
 }
 
 @Composable
+private fun FastModePill(fastMode: Boolean, palette: Palette, onClick: () -> Unit) {
+    Row(
+        Modifier.clip(CircleShape).background(if (fastMode) palette.tint.copy(alpha = .14f) else palette.surface.copy(alpha = .86f))
+            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(if (fastMode) "Fast" else "Think", color = if (fastMode) palette.tint else palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
 private fun Composer(
     draft: String,
     onDraft: (String) -> Unit,
@@ -617,7 +634,7 @@ private fun ReasoningHeader(
 }
 
 @Composable
-internal fun Message(entry: Entry, streaming: Boolean, palette: Palette, onCopy: (String) -> Unit, onShare: ((String) -> Unit)? = null, onRegenerate: (() -> Unit)? = null) {
+internal fun Message(entry: Entry, streaming: Boolean, palette: Palette, onCopy: (String) -> Unit, onShare: ((String) -> Unit)? = null, onSaveToVault: (() -> Boolean)? = null, onRegenerate: (() -> Unit)? = null) {
     val user = entry.role == "user"
     val share = onShare
     val display = if (user) ChatRules.DisplayText(entry.text, null) else ChatRules.display(entry.text)
@@ -627,7 +644,9 @@ internal fun Message(entry: Entry, streaming: Boolean, palette: Palette, onCopy:
     var userOpen by remember { mutableStateOf(false) }
     val open = if (userToggled) userOpen else thinking
     var copied by remember { mutableStateOf(false) }
+    var saved by remember { mutableStateOf(false) }
     LaunchedEffect(copied) { if (copied) { delay(1400); copied = false } }
+    LaunchedEffect(saved) { if (saved) { delay(1600); saved = false } }
 
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (user) Alignment.End else Alignment.Start) {
         Row(Modifier.padding(start = 6.dp, end = 6.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -696,6 +715,11 @@ internal fun Message(entry: Entry, streaming: Boolean, palette: Palette, onCopy:
                 }
                 if (share != null) {
                     ActionChip("Share", palette) { share(ChatExport.answerWithSources(entry)) }
+                }
+                if (onSaveToVault != null) {
+                    ActionChip(if (saved) "Saved" else "Save", palette) {
+                        if (onSaveToVault()) saved = true
+                    }
                 }
                 if (onRegenerate != null) ActionChip("Regenerate", palette, onRegenerate)
             }
