@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -61,12 +63,14 @@ internal fun VaultPill(count: Int, palette: Palette, grounded: Boolean = false, 
         else -> "Vault $count"
     }
     Row(
-        Modifier.clip(CircleShape).background(if (grounded) palette.tint.copy(alpha = .16f) else palette.surface.copy(alpha = .86f))
-            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+        Modifier.clip(CircleShape)
+            .background(if (grounded) palette.tint.copy(alpha = .14f) else palette.surface.copy(alpha = .86f))
+            .border(1.dp, if (grounded) palette.tint.copy(alpha = .40f) else palette.border.copy(alpha = .28f), CircleShape)
+            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Text("▤", color = palette.tint, fontSize = 10.sp)
-        Text(label, color = if (grounded) palette.tint else palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, color = palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -78,7 +82,7 @@ private fun VaultSectionLabel(text: String, palette: Palette) {
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun VaultSheet(vm: ChatStore, onClose: () -> Unit, palette: Palette) {
     var pendingDelete by remember { mutableStateOf<VaultDocument?>(null) }
@@ -122,9 +126,33 @@ internal fun VaultSheet(vm: ChatStore, onClose: () -> Unit, palette: Palette) {
             Spacer(Modifier.height(18.dp))
             OutlinedTextField(value = collection, onValueChange = { collection = it.take(48) }, label = { Text("Import into collection") }, modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !locked)
             VaultSectionLabel("SEARCH AND ANSWER SCOPE", palette)
-            TextButton(onClick = { vm.changeVaultScope("", vm.vaultGrounded); searched = false }, enabled = !locked) { Text(if (vm.vaultScope.isBlank()) "✓ All collections" else "All collections") }
-            docs.map { it.collection }.distinct().sorted().forEach { name ->
-                TextButton(onClick = { vm.changeVaultScope(name, vm.vaultGrounded); searched = false }, enabled = !locked) { Text(if (vm.vaultScope == name) "✓ $name" else name) }
+            FlowRow(
+                Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                val allSelected = vm.vaultScope.isBlank()
+                Text(
+                    "All",
+                    color = if (allSelected) palette.onAccent else palette.text,
+                    fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                    modifier = Modifier.clip(CircleShape)
+                        .background(if (allSelected) palette.accent else palette.raised)
+                        .clickable(enabled = !locked, role = Role.Button) { vm.changeVaultScope("", vm.vaultGrounded); searched = false }
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                )
+                docs.map { it.collection }.distinct().sorted().forEach { name ->
+                    val selected = vm.vaultScope == name
+                    Text(
+                        name,
+                        color = if (selected) palette.onAccent else palette.text,
+                        fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clip(CircleShape)
+                            .background(if (selected) palette.accent else palette.raised)
+                            .clickable(enabled = !locked, role = Role.Button) { vm.changeVaultScope(name, vm.vaultGrounded); searched = false }
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                    )
+                }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -182,7 +210,7 @@ internal fun VaultSheet(vm: ChatStore, onClose: () -> Unit, palette: Palette) {
             )
             if (docs.isEmpty()) {
                 Text(
-                    "The vault is empty. Import a .txt or .md file — study notes, documentation, a manual, or a journal. Documents are copied into this app’s private storage and are never uploaded.",
+                    "The vault is empty. Import a PDF, .txt, or .md file: study notes, contracts, manuals, or a journal. Documents stay in this app's private storage and are never uploaded.",
                     color = palette.muted, fontSize = 13.sp, lineHeight = 19.sp,
                     modifier = Modifier.fillMaxWidth().clip(SmallCardShape).background(palette.raised.copy(alpha = .6f)).padding(16.dp),
                 )

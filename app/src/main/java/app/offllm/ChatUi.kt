@@ -27,6 +27,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
@@ -138,7 +139,7 @@ internal fun ChatScreen(vm: ChatStore) {
     val overlays = sheet || personasSheet || notesSheet || vaultSheet || sidebar || about || settings
     val dimTarget = when {
         overlays -> 0.40f
-        visibleCount == 0 -> 1f
+        visibleCount == 0 -> 0.22f
         else -> 0.13f
     }
     val sceneDim by animateFloatAsState(dimTarget, tween(if (motion) 480 else 0, easing = FastOutSlowInEasing), label = "scene dim")
@@ -211,7 +212,7 @@ internal fun ChatScreen(vm: ChatStore) {
                     Column {
                         Text(selected?.label ?: "Choose a model", color = palette.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            if (selected == null) "Import a GGUF from this phone" else "GGUF · CPU · ${shortContext(vm.effectiveContext)} context",
+                            if (selected == null) "Pick a local model to chat" else "GGUF · CPU · ${shortContext(vm.effectiveContext)} context",
                             color = palette.muted, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.dp),
                         )
                     }
@@ -272,18 +273,19 @@ internal fun ChatScreen(vm: ChatStore) {
                 }
             }
 
-            Row(Modifier.fillMaxWidth().padding(top = 7.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 7.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
                 PersonaPill(vm.persona, palette) { focus.clearFocus(); personasSheet = true }
-                Spacer(Modifier.width(7.dp))
                 VaultPill(vm.documents.size, palette, grounded = vm.vaultGrounded, scope = vm.vaultScope) { focus.clearFocus(); vaultSheet = true }
-                Spacer(Modifier.width(7.dp))
                 FastModePill(vm.fastMode, palette) { vm.toggleFastMode() }
-                Spacer(Modifier.weight(1f))
                 val metric = vm.speed?.let { "$it tok/s" } ?: vm.firstMs?.let { "$it ms to first token" }
                 if (metric != null) {
                     Text(
                         metric, color = palette.muted, fontSize = 10.5.sp,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 4.dp),
                     )
                 }
             }
@@ -488,7 +490,7 @@ private fun FirstRun(ready: Boolean, free: Boolean, plan: SetupPlan, onSetup: ()
             ) {
                 Column(Modifier.weight(1f)) {
                     Text("Set up a model", color = palette.onAccent, fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Import a GGUF from this phone", color = palette.onAccent.copy(alpha = .72f), fontSize = 12.5.sp, modifier = Modifier.padding(top = 2.dp))
+                    Text("Pick a GGUF, or search your Vault offline", color = palette.onAccent.copy(alpha = .72f), fontSize = 12.5.sp, modifier = Modifier.padding(top = 2.dp))
                 }
                 Box(Modifier.size(38.dp).clip(CircleShape).background(palette.onAccent.copy(alpha = .14f)), contentAlignment = Alignment.Center) {
                     Text("→", color = palette.onAccent, fontSize = 18.sp, fontWeight = FontWeight.Medium)
@@ -546,23 +548,24 @@ private fun SuggestionPill(label: String, palette: Palette, onClick: () -> Unit)
 private fun PersonaPill(persona: Persona, palette: Palette, onClick: () -> Unit) {
     Row(
         Modifier.clip(CircleShape).background(palette.surface.copy(alpha = .86f))
-            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Text("✦", color = palette.tint, fontSize = 10.sp)
-        Text(persona.name, color = palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-        Text(String.format(Locale.US, "%.2f", persona.temperature), color = palette.muted, fontSize = 10.5.sp)
+        Text(persona.name, color = palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
 @Composable
 private fun FastModePill(fastMode: Boolean, palette: Palette, onClick: () -> Unit) {
     Row(
-        Modifier.clip(CircleShape).background(if (fastMode) palette.tint.copy(alpha = .14f) else palette.surface.copy(alpha = .86f))
-            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp),
+        Modifier.clip(CircleShape)
+            .background(if (fastMode) palette.tint.copy(alpha = .14f) else palette.surface.copy(alpha = .86f))
+            .border(1.dp, if (fastMode) palette.tint.copy(alpha = .40f) else palette.border.copy(alpha = .28f), CircleShape)
+            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(if (fastMode) "Fast" else "Think", color = if (fastMode) palette.tint else palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Text(if (fastMode) "Fast" else "Think", color = if (fastMode) palette.text else palette.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
