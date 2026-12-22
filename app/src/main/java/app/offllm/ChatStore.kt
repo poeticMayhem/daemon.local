@@ -97,6 +97,15 @@ object ChatRules {
         return body.trim().replace(Regex("\\s+"), " ").take(90)
     }
 
+    fun resolveFileName(displayName: String?, lastPathSegment: String?, fallback: String): String {
+        val clean = { s: String -> s.replace(Regex("[\\r\\n\\t]"), " ").trim().take(160) }
+        val fromDisplay = displayName?.let(clean).orEmpty()
+        if (fromDisplay.isNotBlank()) return fromDisplay
+        val fromPath = lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')?.let(clean).orEmpty()
+        if (fromPath.isNotBlank()) return fromPath
+        return fallback
+    }
+
     fun promptFor(
         history: List<Entry>,
         next: String,
@@ -415,15 +424,15 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
 
     private fun readVaultDocument(uri: Uri, collection: String): Pair<VaultDocument, List<VaultChunk>> {
         val resolver = getApplication<Application>().contentResolver
-        var name = "document.txt"
+        var queried: String? = null
         var predicted = -1L
         resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
             if (c.moveToFirst()) {
-                if (!c.isNull(0)) name = c.getString(0)
+                if (!c.isNull(0)) queried = c.getString(0)
                 if (!c.isNull(1)) predicted = c.getLong(1)
             }
         }
-        name = name.replace(Regex("[\\r\\n\\t]"), " ").trim().take(160).ifBlank { "document.txt" }
+        val name = ChatRules.resolveFileName(queried, uri.lastPathSegment, "document.txt")
         val ext = name.substringAfterLast('.', "").lowercase()
         if (ext !in setOf("txt", "md", "markdown", "csv", "json", "jsonl", "log", "yaml", "yml", "xml", "html", "css", "js", "jsx", "ts", "tsx", "py", "kt", "java", "swift", "go", "rs", "c", "cpp", "h", "hpp", "sh", "sql", "toml", "ini", "pdf")) {
             throw IOException("Choose a PDF, supported text, code or data file. Office and binary files are not supported.")
@@ -563,7 +572,8 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
                     val resolver=app.contentResolver
                     val found=mutableMapOf<String,ByteArray>()
                     for (uri in uris) {
-                        val name=resolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use { c -> if(c.moveToFirst()) c.getString(0) else null } ?: ""
+                        val queried=resolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use { c -> if(c.moveToFirst() && !c.isNull(0)) c.getString(0) else null }
+                        val name=ChatRules.resolveFileName(queried, uri.lastPathSegment, "")
                         if(name !in setOf("model_quantized.onnx","vocab.txt")) continue
                         val out=ByteArrayOutputStream();val max=if(name.endsWith(".onnx")) 35_000_000 else 500_000
                         resolver.openInputStream(uri)?.use { input ->
@@ -635,7 +645,7 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
     }
 
     private fun readDrafts(): Map<String, String> = runCatching {
-        val root = JSONObject(prefs.getString("drafts", "{}"))
+        val root = JSONObject(prefs.getString("drafts", "{}") ?: "{}")
         val out = mutableMapOf<String, String>()
         val keys = root.keys()
         while (keys.hasNext()) {
@@ -691,7 +701,7 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
     }
 
     private fun readVerifications(): Map<String, VerificationResult> = runCatching {
-        val root = JSONObject(prefs.getString("verifications", "{}"))
+        val root = JSONObject(prefs.getString("verifications", "{}") ?: "{}")
         val out = mutableMapOf<String, VerificationResult>()
         val keys = root.keys()
         while (keys.hasNext()) {
@@ -894,11 +904,12 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
 
     private suspend fun copyModel(uri: Uri, known: List<Weight>): Weight {
         val resolver = getApplication<Application>().contentResolver
-        var name = "Imported model.gguf"
+        var queried: String? = null
         var predicted = -1L
         resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
-            if (c.moveToFirst()) { if (!c.isNull(0)) name = c.getString(0).take(160); if (!c.isNull(1)) predicted = c.getLong(1) }
+            if (c.moveToFirst()) { if (!c.isNull(0)) queried = c.getString(0); if (!c.isNull(1)) predicted = c.getLong(1) }
         }
+        val name = ChatRules.resolveFileName(queried, uri.lastPathSegment, "Imported model.gguf")
         if (ModelCatalog.isSplitGguf(name)) {
             throw IOException("Split GGUF files are not supported. Choose a single-file GGUF, not a -00001-of-00002 part.")
         }
@@ -1185,7 +1196,9 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
                 try {
                     val index = indexedVault()
                     if (index.size > 0) {
-                        retrieved = VaultRetrieval.contextFor(rankVault(index, prompt, 4), size)
+                        val hits = rankVault(index, prompt, 4)
+                        val usable = if (vaultGrounded) hits else VaultRetrieval.autoInjectHits(hits, prompt)
+                        retrieved = VaultRetrieval.contextFor(usable, size)
                     }
                 } catch (e: CancellationException) {
                     throw e

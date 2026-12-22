@@ -177,4 +177,19 @@ class VaultTest {
         )
         assertTrue(report.contains("vault: 3 docs · 17 passages · BM25+ lexical retrieval"))
     }
+
+    @Test fun autoInjectThresholdFiltersWeakMatches() {
+        val doc = VaultChunker.chunk(
+            "doc-1", "Archive", "archive.md",
+            "# Page 1\nCalibration code for the offline archive is ZEBRA-4072.",
+        ) + VaultChunker.chunk(
+            "doc-2", "Notes", "notes.md",
+            "# Misc\nGeneric cooking recipe number list for Sunday dinner.",
+        )
+        val index = VaultRetrieval.index(doc)
+        val strong = index.rank("ZEBRA-4072 calibration")
+        assertTrue(VaultRetrieval.autoInjectHits(strong, "ZEBRA-4072 calibration").isNotEmpty())
+        val weak = index.rank("What is 2 + 2? Answer with just the number.")
+        assertTrue(VaultRetrieval.autoInjectHits(weak, "What is 2 + 2? Answer with just the number.").isEmpty())
+    }
 }

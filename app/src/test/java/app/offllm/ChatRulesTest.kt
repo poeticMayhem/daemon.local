@@ -70,4 +70,11 @@ class ChatRulesTest {
         assertEquals("hello", ChatRules.snippet(listOf(Entry("user", "hello"))))
         assertEquals("", ChatRules.snippet(emptyList()))
     }
+    @Test fun resolveFileNameFallsBackToLastPathSegmentAndDefault() {
+        assertEquals("report.pdf", ChatRules.resolveFileName("report.pdf", "/tmp/ignored.txt", "document.txt"))
+        assertEquals("vault-test.pdf", ChatRules.resolveFileName(null, "/data/user/0/app.offllm/files/vault-test.pdf", "document.txt"))
+        assertEquals("SmolLM2-360M-Instruct-Q4_K_M.gguf", ChatRules.resolveFileName("   ", "primary:Download/SmolLM2-360M-Instruct-Q4_K_M.gguf", "Imported model.gguf"))
+        assertEquals("document.txt", ChatRules.resolveFileName(null, null, "document.txt"))
+        assertEquals("a b.pdf", ChatRules.resolveFileName("a\tb\n.pdf".replace("\n", ""), null, "document.txt"))
+    }
 }

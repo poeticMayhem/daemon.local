@@ -58,6 +58,8 @@ object VaultLimits {
     const val MAX_QUERY_TERMS = 24
     const val TOP_K = 4
     const val MIN_SCORE = 0.08
+    const val AUTO_INJECT_MIN_SCORE = 0.55
+    const val AUTO_INJECT_MIN_COVERAGE = 0.50
 }
 
 object VaultChunker {
@@ -317,6 +319,18 @@ object VaultRetrieval {
             selected.add(remaining.removeAt(bestIndex))
         }
         return selected.map { it.hit }
+    }
+
+    fun autoInjectHits(hits: List<VaultHit>, query: String): List<VaultHit> {
+        val terms = tokenize(query).filterNot { it in stopwords }.distinct().take(VaultLimits.MAX_QUERY_TERMS)
+        if (terms.isEmpty()) return emptyList()
+        return hits.filter { hit ->
+            if (hit.score < VaultLimits.AUTO_INJECT_MIN_SCORE) return@filter false
+            val text = searchText(hit.chunk).lowercase(Locale.ROOT)
+            val docTerms = tokenize(text).toSet()
+            val matched = terms.count { it in docTerms }
+            matched.toDouble() / terms.size >= VaultLimits.AUTO_INJECT_MIN_COVERAGE
+        }
     }
 
     fun contextFor(hits: List<VaultHit>, contextTokens: Int): RetrievedContext? {
