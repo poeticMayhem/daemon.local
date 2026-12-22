@@ -8,6 +8,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -70,17 +71,87 @@ object SlashCommands {
 }
 
 object CloudClient {
-    private fun extractJsonString(src: String, key: String, fromIndex: Int = 0): String? {
+    private const val MAX_JSON_BYTES = 2 * 1024 * 1024
+    private const val MAX_SSE_LINE_CHARS = 64 * 1024
+    private const val MAX_ERROR_CHARS = 240
+
+    private fun findObjectSlice(src: String, key: String): String? {
         val needle = "\"$key\""
-        var idx = src.indexOf(needle, fromIndex)
-        if (idx < 0) return null
-        idx += needle.length
-        while (idx < src.length && src[idx].isWhitespace()) idx++
-        if (idx >= src.length || src[idx] != ':') return null
-        idx++
-        while (idx < src.length && src[idx].isWhitespace()) idx++
-        if (idx >= src.length || src[idx] != '"') return null
-        idx++
+        var idx = src.indexOf(needle)
+        while (idx >= 0) {
+            var p = idx + needle.length
+            while (p < src.length && src[p].isWhitespace()) p++
+            if (p < src.length && src[p] == ':') {
+                p++
+                while (p < src.length && src[p].isWhitespace()) p++
+                if (p < src.length && src[p] == '{') {
+                    val start = p
+                    var depth = 0
+                    var inStr = false
+                    var escaped = false
+                    while (p < src.length) {
+                        val c = src[p++]
+                        if (inStr) {
+                            if (escaped) escaped = false
+                            else if (c == '\\') escaped = true
+                            else if (c == '"') inStr = false
+                        } else {
+                            when (c) {
+                                '"' -> inStr = true
+                                '{' -> depth++
+                                '}' -> {
+                                    depth--
+                                    if (depth == 0) return src.substring(start, p)
+                                }
+                            }
+                        }
+                    }
+                    return null
+                }
+            }
+            idx = src.indexOf(needle, idx + needle.length)
+        }
+        return null
+    }
+
+    private fun extractJsonString(src: String, key: String): String? {
+        val needle = "\"$key\""
+        var search = 0
+        var depth = 0
+        var inStr = false
+        var escaped = false
+        var matchStart = -1
+        while (search < src.length) {
+            val c = src[search]
+            if (inStr) {
+                if (escaped) escaped = false
+                else if (c == '\\') escaped = true
+                else if (c == '"') inStr = false
+                search++
+                continue
+            }
+            if (c == '{') { depth++; search++; continue }
+            if (c == '}') { depth--; search++; continue }
+            if (c == '"') {
+                if (depth == 1 && src.startsWith(needle, search)) {
+                    var p = search + needle.length
+                    while (p < src.length && src[p].isWhitespace()) p++
+                    if (p < src.length && src[p] == ':') {
+                        p++
+                        while (p < src.length && src[p].isWhitespace()) p++
+                        if (p < src.length && src[p] == '"') {
+                            matchStart = p + 1
+                            break
+                        }
+                        return null
+                    }
+                }
+                inStr = true
+            }
+            search++
+        }
+        if (matchStart < 0) return null
+        var idx = matchStart
         val out = StringBuilder()
         while (idx < src.length) {
             val c = src[idx++]
@@ -94,9 +165,14 @@ object CloudClient {
                     'n' -> out.append('\n')
                     'r' -> out.append('\r')
                     't' -> out.append('\t')
-                    'u' -> if (idx + 4 <= src.length) {
-                        val code = src.substring(idx, idx + 4).toIntOrNull(16)
-                        if (code != null) { out.append(code.toChar()); idx += 4 }
+                    'u' -> {
+                        val hex = if (idx + 4 <= src.length) src.substring(idx, idx + 4) else null
+                        val code = hex?.toIntOrNull(16)
+                        if (code != null && hex.all { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' }) {
+                            out.append(code.toChar()); idx += 4
+                        } else {
+                            out.append("\\u")
+                        }
                     }
                     else -> out.append(esc)
                 }
@@ -114,15 +190,36 @@ object CloudClient {
         if (!trimmed.startsWith("data:")) return null
         val payload = trimmed.removePrefix("data:").trim()
         if (payload.isEmpty() || payload == "[DONE]") return null
-        val deltaPos = payload.indexOf("\"delta\"")
-        if (deltaPos >= 0) {
-            extractJsonString(payload, "content", deltaPos)?.takeIf { it.isNotEmpty() }?.let { return it }
+        findObjectSlice(payload, "delta")?.let { slice ->
+            extractJsonString(slice, "content")?.takeIf { it.isNotEmpty() }?.let { return it }
         }
-        val msgPos = payload.indexOf("\"message\"")
-        if (msgPos >= 0) {
-            extractJsonString(payload, "content", msgPos)?.takeIf { it.isNotEmpty() }?.let { return it }
+        findObjectSlice(payload, "message")?.let { slice ->
+            extractJsonString(slice, "content")?.takeIf { it.isNotEmpty() }?.let { return it }
         }
         return null
+    }
+
+    private fun readBounded(reader: BufferedReader, maxChars: Int): String {
+        val sb = StringBuilder()
+        val buf = CharArray(2048)
+        while (sb.length < maxChars) {
+            val n = reader.read(buf, 0, minOf(buf.size, maxChars - sb.length))
+            if (n <= 0) break
+            sb.append(buf, 0, n)
+        }
+        return sb.toString()
+    }
+
+    private fun readLineBounded(reader: BufferedReader, maxChars: Int): String? {
+        val sb = StringBuilder()
+        while (true) {
+            val ch = reader.read()
+            if (ch < 0) return if (sb.isEmpty()) null else sb.toString()
+            if (ch == '\n'.code) return sb.toString()
+            if (ch == '\r'.code) continue
+            if (sb.length < maxChars) sb.append(ch.toChar())
+            else throw IOException("Online stream line exceeded size limit.")
+        }
     }
 
     fun streamChat(
@@ -130,6 +227,7 @@ object CloudClient {
         messages: List<Entry>,
         temperature: Float,
         cancelled: AtomicBoolean,
+        activeConn: AtomicReference<HttpURLConnection?>? = null,
         onChunk: (String) -> Unit,
     ) {
         val endpoint = config.normalizedEndpoint()
@@ -149,6 +247,7 @@ object CloudClient {
         }.toString().toByteArray(Charsets.UTF_8)
 
         val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = false
             requestMethod = "POST"
             connectTimeout = 15_000
             readTimeout = 60_000
@@ -157,18 +256,23 @@ object CloudClient {
             setRequestProperty("Accept", "text/event-stream")
             setRequestProperty("Authorization", "Bearer ${config.apiKey.trim()}")
         }
+        activeConn?.set(conn)
         try {
+            if (cancelled.get()) throw IOException("Cancelled.")
             conn.outputStream.use { it.write(body) }
             val code = conn.responseCode
+            if (code in listOf(301, 302, 303, 307, 308)) {
+                throw IOException("Online API redirects are blocked for safety (HTTP $code).")
+            }
             if (code !in 200..299) {
                 val errBody = runCatching {
-                    conn.errorStream?.bufferedReader()?.readText()?.take(240).orEmpty()
+                    conn.errorStream?.bufferedReader(Charsets.UTF_8)?.use { readBounded(it, MAX_ERROR_CHARS) }.orEmpty()
                 }.getOrDefault("")
                 throw IOException("Online API error HTTP $code" + if (errBody.isNotBlank()) ": $errBody" else ".")
             }
             val contentType = conn.contentType.orEmpty().lowercase()
             if (contentType.contains("application/json") && !contentType.contains("event-stream")) {
-                val full = conn.inputStream.bufferedReader(Charsets.UTF_8).readText()
+                val full = conn.inputStream.bufferedReader(Charsets.UTF_8).use { readBounded(it, MAX_JSON_BYTES) }
                 val text = runCatching {
                     JSONObject(full).getJSONArray("choices").getJSONObject(0)
                         .getJSONObject("message").getString("content")
@@ -178,18 +282,21 @@ object CloudClient {
             }
             BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { reader ->
                 while (!cancelled.get()) {
-                    val line = reader.readLine() ?: break
+                    val line = readLineBounded(reader, MAX_SSE_LINE_CHARS) ?: break
                     val piece = parseSseLine(line)
                     if (piece != null) onChunk(piece)
                 }
             }
         } finally {
+            activeConn?.compareAndSet(conn, null)
             conn.disconnect()
         }
     }
 }
 
 object VerifiedDownloader {
+    private val SHA256_HEX = Regex("^[a-fA-F0-9]{64}$")
+
     fun download(
         url: String,
         target: File,
@@ -198,6 +305,9 @@ object VerifiedDownloader {
         onProgress: (downloaded: Long, total: Long) -> Unit,
     ): String {
         if (!url.startsWith("https://")) throw IOException("Only HTTPS downloads are allowed.")
+        if (!SHA256_HEX.matches(expectedSha256.trim())) {
+            throw IOException("Valid 64-character SHA-256 hash is required for downloads.")
+        }
         target.parentFile?.mkdirs()
         val part = File(target.parentFile, target.name + ".dlpart")
         var currentUrl = url
@@ -246,7 +356,7 @@ object VerifiedDownloader {
                 }
             }
             val hex = digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
-            if (expectedSha256.isNotBlank() && !hex.equals(expectedSha256, ignoreCase = true)) {
+            if (!hex.equals(expectedSha256.trim(), ignoreCase = true)) {
                 part.delete()
                 throw IOException("SHA-256 mismatch. Download discarded for safety.")
             }

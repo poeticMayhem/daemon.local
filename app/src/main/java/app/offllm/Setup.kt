@@ -560,14 +560,14 @@ object Advisor {
                 }
             }
             if (selection.usable && chosen == null) {
-                add("No catalog model fits this phone right now. Free up memory or storage, or import a smaller GGUF — chats, notes, search, and export still work.")
+                add("No catalog model fits this phone right now. Free up memory or storage, or import a smaller GGUF; chats, notes, search, and export still work.")
             }
             addAll(powerWarnings(profile))
         }
 
         val summary = when {
-            !selection.usable -> "No compatible engine in this build — chats, notes, search, and export still work."
-            recommended == null -> "No model fits this phone right now — free memory or storage."
+            !selection.usable -> "No compatible engine in this build; chats, notes, search, and export still work."
+            recommended == null -> "No model fits this phone right now; free memory or storage."
             recommended.verdict == Verdict.PASS -> {
                 val tps = recommended.verification?.let { formatTps(it.decodeTps) } ?: "0.0"
                 "Verified on this phone: ${recommended.candidate.name} · ${recommended.candidate.quant} · ${shortContext(recommended.context)} context · $tps tok/s"
@@ -762,7 +762,7 @@ object Diagnostics {
             .append(" · screen privacy: ").append(if (screenPrivacy) "on" else "off").append("\n")
         sb.append("vault: ").append(vaultDocuments).append(" docs · ").append(vaultChunks)
             .append(" passages · BM25+ lexical retrieval\n")
-        sb.append("engine license: llama.cpp (MIT) · app has no internet permission\n")
+        sb.append("engine license: llama.cpp (MIT) · offline by default, HTTPS only\n")
         return sb.toString().trimEnd() + "\n"
     }
 }

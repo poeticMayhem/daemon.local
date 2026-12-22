@@ -27,7 +27,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
@@ -251,7 +250,7 @@ internal fun ChatScreen(vm: ChatStore) {
                     )
                     Column(Modifier.align(Alignment.BottomStart).fillMaxWidth()) {
                         FirstRun(
-                            ready = active != null || vm.activeMode == ChatMode.ONLINE,
+                            ready = if (vm.activeMode == ChatMode.ONLINE) vm.cloudConfig.isReady else active != null,
                             mode = vm.activeMode,
                             free = busy == null,
                             plan = plan,
@@ -273,16 +272,16 @@ internal fun ChatScreen(vm: ChatStore) {
                             entry = item, streaming = false, palette = palette,
                             onCopy = { text -> clipboard.setText(AnnotatedString(text)) },
                             onShare = { text -> shareText(context, text) },
-                            onSaveToVault = if (item.role == "assistant" && !vm.isGenerating && busy == null) ({
+                            onSaveToVault = if (item.role == "assistant" && !vm.isGenerating && busy == null) ({ done ->
                                 val title = messages.getOrNull(idx - 1)?.takeIf { it.role == "user" }?.text?.let { ChatRules.titleFor(it) } ?: "Saved artifact"
-                                vm.saveArtifactToVault(ChatExport.answerWithSources(item), title)
+                                vm.saveArtifactToVault(ChatExport.answerWithSources(item), title, onResult = done)
                             }) else null,
-                            onRegenerate = if (last && item.role == "assistant" && !vm.isGenerating && busy == null) ({ vm.regenerate() }) else null,
+                            onRegenerate = if (last && item.role == "assistant" && item.origin != "utility" && !vm.isGenerating && busy == null) ({ vm.regenerate() }) else null,
                         )
                     }
                     if (vm.isGenerating) {
                         item(key = "${vm.activeId}-streaming") {
-                            Message(Entry("assistant", live.text), true, palette, onCopy = {})
+                            Message(Entry("assistant", live.text, origin = if (vm.activeMode == ChatMode.ONLINE) "online" else "local"), true, palette, onCopy = {})
                         }
                     }
                 }
@@ -694,7 +693,7 @@ private fun ReasoningHeader(
 }
 
 @Composable
-internal fun Message(entry: Entry, streaming: Boolean, palette: Palette, onCopy: (String) -> Unit, onShare: ((String) -> Unit)? = null, onSaveToVault: (() -> Boolean)? = null, onRegenerate: (() -> Unit)? = null) {
+internal fun Message(entry: Entry, streaming: Boolean, palette: Palette, onCopy: (String) -> Unit, onShare: ((String) -> Unit)? = null, onSaveToVault: (((Boolean) -> Unit) -> Unit)? = null, onRegenerate: (() -> Unit)? = null) {
     val user = entry.role == "user"
     val share = onShare
     val display = if (user) ChatRules.DisplayText(entry.text, null) else ChatRules.display(entry.text)
@@ -727,7 +726,7 @@ internal fun Message(entry: Entry, streaming: Boolean, palette: Palette, onCopy:
                 if (reason != null && (streaming || reason.isNotBlank())) {
                     val label = when {
                         open -> "Hide thinking"
-                        thinking -> "Thinking on device…"
+                        thinking -> if (entry.origin == "online") "Thinking online…" else "Thinking on device…"
                         reason.isBlank() -> "Thinking…"
                         else -> "Show thinking"
                     }
@@ -758,7 +757,7 @@ internal fun Message(entry: Entry, streaming: Boolean, palette: Palette, onCopy:
                 if (answer.isNotBlank()) MarkdownView(answer, palette)
                 if (!user && entry.citations.isNotEmpty() && !streaming) CitationSources(entry, palette)
                 if (streaming && answer.isBlank() && reason == null) {
-                    Text("Thinking on your device…", color = palette.muted, fontSize = 13.5.sp, modifier = Modifier.padding(top = 4.dp))
+                    Text(if (entry.origin == "online") "Waiting for online reply…" else "Thinking on your device…", color = palette.muted, fontSize = 13.5.sp, modifier = Modifier.padding(top = 4.dp))
                 }
                 if (streaming) {
                     Text("▍", color = palette.tint, fontSize = 14.sp, lineHeight = 14.sp, modifier = Modifier.padding(top = 3.dp))
@@ -778,7 +777,7 @@ internal fun Message(entry: Entry, streaming: Boolean, palette: Palette, onCopy:
                 }
                 if (onSaveToVault != null) {
                     ActionChip(if (saved) "Saved" else "Save", palette) {
-                        if (onSaveToVault()) saved = true
+                        onSaveToVault { ok -> if (ok) saved = true }
                     }
                 }
                 if (onRegenerate != null) ActionChip("Retry", palette, onRegenerate)

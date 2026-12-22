@@ -58,30 +58,39 @@ internal object VectorCache {
     }
 
     fun save(file: File, entries: Map<String, FloatArray>) {
-        if (entries.isEmpty()) {
+        val valid = entries.entries.filter { (hex, vec) ->
+            hex.length == HASH_LEN * 2 &&
+                vec.size == MINILM_DIM &&
+                hex.all { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' } &&
+                vec.all { it.isFinite() }
+        }
+        if (valid.isEmpty()) {
             file.delete()
             return
         }
         file.parentFile?.mkdirs()
         val temp = File(file.parentFile, file.name + ".tmp")
-        DataOutputStream(temp.outputStream().buffered()).use { output ->
-            output.write(magic)
-            output.writeInt(VERSION)
-            output.writeInt(MINILM_DIM)
-            output.writeInt(entries.size)
-            val buf = ByteBuffer.allocate(MINILM_DIM * 4).order(ByteOrder.LITTLE_ENDIAN)
-            for ((hex, vec) in entries) {
-                if (hex.length != HASH_LEN * 2 || vec.size != MINILM_DIM) continue
-                val hash = ByteArray(HASH_LEN) { i -> hex.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
-                buf.clear()
-                buf.asFloatBuffer().put(vec)
-                output.write(hash)
-                output.write(buf.array())
+        try {
+            DataOutputStream(temp.outputStream().buffered()).use { output ->
+                output.write(magic)
+                output.writeInt(VERSION)
+                output.writeInt(MINILM_DIM)
+                output.writeInt(valid.size)
+                val buf = ByteBuffer.allocate(MINILM_DIM * 4).order(ByteOrder.LITTLE_ENDIAN)
+                for ((hex, vec) in valid) {
+                    val hash = ByteArray(HASH_LEN) { i -> hex.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
+                    buf.clear()
+                    buf.asFloatBuffer().put(vec)
+                    output.write(hash)
+                    output.write(buf.array())
+                }
             }
-        }
-        if (!temp.renameTo(file)) {
-            temp.copyTo(file, overwrite = true)
-            temp.delete()
+            if (!temp.renameTo(file)) {
+                temp.copyTo(file, overwrite = true)
+                temp.delete()
+            }
+        } finally {
+            if (temp.exists()) temp.delete()
         }
     }
 }

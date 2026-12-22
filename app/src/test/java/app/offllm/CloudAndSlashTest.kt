@@ -34,6 +34,27 @@ class CloudAndSlashTest {
             "hi \"you\"\nnext",
             CloudClient.parseSseLine("""data: {"choices":[{"delta":{"content":"hi \"you\"\nnext"}}]}"""),
         )
+        assertNull(
+            CloudClient.parseSseLine("""data: {"choices":[{"delta":{"role":"assistant","tool_calls":[{"function":{"name":"f"}}]}}],"meta":{"content":"nope"}}"""),
+        )
+        assertEquals(
+            "A\\uZZZ",
+            CloudClient.parseSseLine("""data: {"choices":[{"delta":{"content":"\u0041\uZZZ"}}]}"""),
+        )
+    }
+
+    @Test fun verifiedDownloaderRejectsBlankOrInvalidSha256() {
+        val dummy = java.io.File("/tmp/daemon-unused-dl.bin")
+        val cancel = java.util.concurrent.atomic.AtomicBoolean(false)
+        assertThrows(java.io.IOException::class.java) {
+            VerifiedDownloader.download("https://example.com/a.bin", dummy, "", cancel) { _, _ -> }
+        }
+        assertThrows(java.io.IOException::class.java) {
+            VerifiedDownloader.download("https://example.com/a.bin", dummy, "abc123", cancel) { _, _ -> }
+        }
+        assertThrows(java.io.IOException::class.java) {
+            VerifiedDownloader.download("http://example.com/a.bin", dummy, "0".repeat(64), cancel) { _, _ -> }
+        }
     }
 
     @Test fun slashCommandsParseUtilitiesAndRouteOverrides() {
