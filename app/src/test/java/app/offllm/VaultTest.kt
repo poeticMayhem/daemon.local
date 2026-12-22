@@ -192,4 +192,28 @@ class VaultTest {
         val weak = index.rank("What is 2 + 2? Answer with just the number.")
         assertTrue(VaultRetrieval.autoInjectHits(weak, "What is 2 + 2? Answer with just the number.").isEmpty())
     }
+
+    @Test fun vectorCacheRoundTripsAndRecoversFromCorruption() {
+        val dir = java.nio.file.Files.createTempDirectory("offllm-vec-test").toFile()
+        try {
+            val file = java.io.File(dir, "vectors.bin")
+            val keyA = VectorCache.keyHex("hello world")
+            val vecA = FloatArray(MINILM_DIM) { (it + 1) / 1000f }
+            val keyB = VectorCache.keyHex("lease notice 60 days")
+            val vecB = FloatArray(MINILM_DIM) { (it % 7) * 0.1f }
+            VectorCache.save(file, mapOf(keyA to vecA, keyB to vecB))
+            val loaded = VectorCache.load(file)
+            assertEquals(2, loaded.size)
+            org.junit.Assert.assertArrayEquals(vecA, loaded[keyA], 1e-6f)
+            org.junit.Assert.assertArrayEquals(vecB, loaded[keyB], 1e-6f)
+
+            file.writeText("corrupt")
+            assertTrue(VectorCache.load(file).isEmpty())
+
+            VectorCache.save(file, emptyMap())
+            assertFalse(file.exists())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

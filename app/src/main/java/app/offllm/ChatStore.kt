@@ -106,6 +106,15 @@ object ChatRules {
         return fallback
     }
 
+    fun applyFastMode(prompt: String, fastMode: Boolean, modelName: String, architecture: String? = null): String {
+        if (!fastMode) return prompt
+        val trimmed = prompt.trimEnd()
+        if (trimmed.endsWith("/no_think") || trimmed.endsWith("/think")) return prompt
+        val isQwen3 = modelName.contains("qwen3", ignoreCase = true) ||
+            architecture?.contains("qwen3", ignoreCase = true) == true
+        return if (isQwen3) "$trimmed /no_think" else prompt
+    }
+
     fun promptFor(
         history: List<Entry>,
         next: String,
@@ -143,6 +152,7 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
     private var searchIndex: VaultRetrieval.Index? = null
     var vaultScope by mutableStateOf(prefs.getString("vaultScope", "") ?: ""); private set
     var vaultGrounded by mutableStateOf(prefs.getBoolean("vaultGrounded", false)); private set
+    var fastMode by mutableStateOf(prefs.getBoolean("fastMode", true)); private set
     var vaultSearchResults by mutableStateOf<List<VaultHit>>(emptyList()); private set
 
     var models by mutableStateOf(readModels()); private set
@@ -476,29 +486,80 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
         return VaultDocument(id, title, name, System.currentTimeMillis(), text.length, chunks.size, collection) to chunks.map { it.copy(collection = collection) }
     }
 
+    fun toggleFastMode() {
+        fastMode = !fastMode
+        prefs.edit().putBoolean("fastMode", fastMode).apply()
+    }
+
     fun importDocument(uri: Uri, rawCollection: String = "General") {
         if (busy != null || isGenerating || closed) return
         viewModelScope.launch {
             busy = "Reading document…"; error = null
             try {
+                val targetCollection = rawCollection.trim().take(48).ifBlank { "General" }
                 val existing = documents
-                if (existing.size >= VaultLimits.MAX_DOCUMENTS) {
-                    throw IOException("Vault is full: ${VaultLimits.MAX_DOCUMENTS} documents maximum. Delete one first.")
-                }
                 val pair = withContext(Dispatchers.IO) {
-                    val read = readVaultDocument(uri, rawCollection.trim().take(48).ifBlank { "General" })
-                    if (existing.sumOf { it.charCount.toLong() } + read.first.charCount > VaultLimits.MAX_TOTAL_CHARS) {
+                    val read = readVaultDocument(uri, targetCollection)
+                    val replaced = existing.filter {
+                        it.collection.equals(read.first.collection, ignoreCase = true) &&
+                            it.filename.equals(read.first.filename, ignoreCase = true)
+                    }
+                    val kept = existing.filterNot { it in replaced }
+                    if (kept.size >= VaultLimits.MAX_DOCUMENTS) {
+                        throw IOException("Vault is full: ${VaultLimits.MAX_DOCUMENTS} documents maximum. Delete one first.")
+                    }
+                    if (kept.sumOf { it.charCount.toLong() } + read.first.charCount > VaultLimits.MAX_TOTAL_CHARS) {
                         throw IOException("Vault text limit reached. Delete a document before importing more.")
                     }
                     persistVaultChunks(read.first, read.second)
-                    read
+                    replaced.forEach { old -> vaultFile(old.id).delete() }
+                    read to kept
                 }
-                documents = listOf(pair.first) + documents
+                documents = listOf(pair.first.first) + pair.second
                 persistDocuments()
                 vaultCache = null; searchIndex = null; vaultSearchResults = emptyList()
             } catch (e: Exception) {
                 error = e.message ?: "Could not import this document."
             } finally { busy = null }
+        }
+    }
+
+    fun saveArtifactToVault(rawText: String, rawTitle: String = "Saved artifact", rawCollection: String = "Artifacts"): Boolean {
+        if (busy != null || isGenerating || closed) return false
+        val cleanBody = ChatRules.display(rawText).answer.trim()
+        if (cleanBody.isEmpty()) return false
+        val collection = rawCollection.trim().take(48).ifBlank { "Artifacts" }
+        val title = rawTitle.replace(Regex("[\\r\\n\\t]+"), " ").trim().take(60).ifBlank { "Saved artifact" }
+        val slug = title.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').take(40).ifBlank { "note" }
+        val filename = "artifact-$slug.md"
+        val markdown = "# $title\n\n$cleanBody\n"
+        val replaced = documents.filter {
+            it.collection.equals(collection, ignoreCase = true) &&
+                it.filename.equals(filename, ignoreCase = true)
+        }
+        val kept = documents.filterNot { it in replaced }
+        if (kept.size >= VaultLimits.MAX_DOCUMENTS) {
+            error = "Vault is full: ${VaultLimits.MAX_DOCUMENTS} documents maximum. Delete one first."
+            return false
+        }
+        if (kept.sumOf { it.charCount.toLong() } + markdown.length > VaultLimits.MAX_TOTAL_CHARS) {
+            error = "Vault text limit reached. Delete a document before saving more."
+            return false
+        }
+        val id = UUID.randomUUID().toString()
+        val chunks = VaultChunker.chunk(id, title, filename, markdown).map { it.copy(collection = collection) }
+        if (chunks.isEmpty()) return false
+        val doc = VaultDocument(id, title, filename, System.currentTimeMillis(), markdown.length, chunks.size, collection)
+        return runCatching {
+            persistVaultChunks(doc, chunks)
+            replaced.forEach { old -> vaultFile(old.id).delete() }
+            documents = listOf(doc) + kept
+            persistDocuments()
+            vaultCache = null; searchIndex = null; vaultSearchResults = emptyList()
+            true
+        }.getOrElse {
+            error = it.message ?: "Could not save artifact."
+            false
         }
     }
 
@@ -606,7 +667,7 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
                 val runner=withContext(Dispatchers.Default) {
                     val model=File(semanticDir,"model_quantized.onnx");val vocab=File(semanticDir,"vocab.txt")
                     require(sha256(model.readBytes())==MINILM_MODEL_SHA && sha256(vocab.readBytes())==MINILM_VOCAB_SHA) { "Cached MiniLM pack hash mismatch." }
-                    val newRunner=SemanticRunner(model,vocab)
+                    val newRunner=SemanticRunner(model,vocab,File(semanticDir,"vectors.bin"))
                     try { newRunner.embed("Local semantic search");newRunner } catch(e:Throwable){newRunner.close();throw e}
                 }
                 semanticRunner?.close();semanticRunner=runner;semanticReady=true;semanticStatus="Hybrid search active. First search builds the semantic index."
@@ -1211,7 +1272,8 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
                     return@launch
                 }
                 val scopedSystem = if(vaultGrounded) systemPrompt + "\nAnswer only from the retrieved source excerpts. If they do not support the answer, say so." else systemPrompt + approvedMemory(notes,size)
-                val series = ChatRules.promptFor(base, prompt, scopedSystem, retrieved?.promptBlock.orEmpty())
+                val enginePrompt = ChatRules.applyFastMode(prompt, fastMode, current?.name.orEmpty(), current?.header?.architecture)
+                val series = ChatRules.promptFor(base, enginePrompt, scopedSystem, retrieved?.promptBlock.orEmpty())
                 val citations = retrieved?.citations.orEmpty()
                 val guard = launch {
                     while (isActive) {

@@ -224,28 +224,18 @@ internal fun SidebarPanel(
                     SidebarTile("Notes", "${vm.notes.size} saved", palette, Modifier.weight(1f), onClick = onNotes)
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SidebarTile(
-                        "Export chat", "Markdown .md", palette, Modifier.weight(1f),
-                        enabled = vm.messages.isNotEmpty(), onClick = onExport,
-                    )
-                    SidebarTile(
-                        "Export all", "backup .md", palette, Modifier.weight(1f),
-                        enabled = vm.chats.any { it.messages.isNotEmpty() } || vm.notes.isNotEmpty(), onClick = onExportAll,
-                    )
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     SidebarTile("Settings", "privacy & data", palette, Modifier.weight(1f), onClick = onSettings)
                     SidebarTile("Theme", if (palette.light) "Light" else "Dark", palette, Modifier.weight(1f)) { vm.toggleTheme() }
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SidebarTile("Replay intro", "5 acts", palette, Modifier.weight(1f), enabled = !locked, onClick = onReplay)
-                    SidebarTile("About", "v$APP_VERSION", palette, Modifier.weight(1f), onClick = onAbout)
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SidebarTile(
-                        "Clear chat", "This chat only", palette, Modifier.weight(1f),
-                        enabled = vm.messages.isNotEmpty() && !locked,
-                    ) { confirmClear = true }
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    SidebarMiniChip("Export", palette, Modifier.weight(1f), enabled = vm.messages.isNotEmpty(), onClick = onExport)
+                    SidebarMiniChip("Backup", palette, Modifier.weight(1f), enabled = vm.chats.any { it.messages.isNotEmpty() } || vm.notes.isNotEmpty(), onClick = onExportAll)
+                    SidebarMiniChip("Intro", palette, Modifier.weight(1f), enabled = !locked, onClick = onReplay)
+                    SidebarMiniChip("v$APP_VERSION", palette, Modifier.weight(1f), onClick = onAbout)
+                    SidebarMiniChip("Clear", palette, Modifier.weight(1f), enabled = vm.messages.isNotEmpty() && !locked) { confirmClear = true }
                 }
             }
         }
@@ -379,7 +369,7 @@ private fun ChatRow(
             Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(timeAgo(chat.updatedAt), color = palette.muted, fontSize = 11.sp)
                 if (chat.messages.isNotEmpty()) {
-                    Text(" · ${chat.messages.size} messages", color = palette.muted, fontSize = 11.sp)
+                    Text(" · ${chat.messages.size} message${if (chat.messages.size == 1) "" else "s"}", color = palette.muted, fontSize = 11.sp)
                 }
                 if (streaming) Text(" · Streaming", color = palette.tint, fontSize = 11.sp, fontWeight = FontWeight.Medium)
             }
@@ -421,7 +411,7 @@ private fun SidebarTile(
     Column(
         modifier.alpha(if (enabled) 1f else .4f).clip(shape).background(palette.raised.copy(alpha = .62f))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 13.dp, vertical = 8.dp),
+            .padding(horizontal = 11.dp, vertical = 6.dp),
     ) {
         Text(
             title, color = palette.text, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
@@ -431,6 +421,24 @@ private fun SidebarTile(
             subtitle, color = palette.muted, fontSize = 10.5.sp, maxLines = 1,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.dp),
         )
+    }
+}
+
+@Composable
+private fun SidebarMiniChip(
+    label: String,
+    palette: Palette,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier.alpha(if (enabled) 1f else .38f).clip(SmallCardShape).background(palette.raised.copy(alpha = .62f))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, color = palette.text, fontSize = 10.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
