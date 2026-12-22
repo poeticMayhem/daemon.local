@@ -1,8 +1,8 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {planModel,checkHeader,countingCorrect,cleanMessages,cleanBackup,MiB} from '../src/device.js';
+import test from 'node:test';import assert from 'node:assert/strict';import {planModel,checkHeader,countingCorrect,cleanMessages,cleanBackup,prepareRestore,MiB} from '../src/device.js';
 const base={wasm:true,gpu:false,multithread:false,threads:1,memoryGiB:8,quota:10*1024**3,usage:0};
 test('single-thread fallback and unknown memory safety',()=>{assert.equal(planModel(base,107*MiB).threads,1);assert.equal(planModel({...base,memoryGiB:null},2*1024**3).allowed,false);});
 test('GPU selected only when reported; CPU override',()=>{assert.equal(planModel({...base,gpu:true},107*MiB).gpu,true);assert.equal(planModel({...base,gpu:true},107*MiB,1024,'cpu').gpu,false);});
 test('memory budget, unsupported runtime and max size',()=>{assert.equal(planModel({...base,memoryGiB:2},1300*MiB).allowed,false);assert.equal(planModel({...base,wasm:false},107*MiB).allowed,false);assert.equal(planModel(base,4*1024**3).allowed,false);});
 test('GGUF magic/version validated',()=>{assert(checkHeader(Uint8Array.of(71,71,85,70,3,0,0,0)));assert(!checkHeader(Uint8Array.of(71,71,85,70,9,0,0,0)));assert(!checkHeader(new Uint8Array(3)));});
 test('verification requires exact answer',()=>{assert(countingCorrect(Array.from({length:15},(_,i)=>i+1).join(', ')));assert(!countingCorrect('42'));});
-test('backup data and role filtering',()=>{assert.throws(()=>cleanBackup({}));const r=cleanBackup({format:'daemon.local.web.v1',chats:[{title:'Test',messages:[{role:'system',content:'bad'},{role:'user',content:'ok'}]}],notes:[{text:'hello'}]});assert.equal(r.chats[0].messages.length,1);assert.equal(r.notes[0].text,'hello');assert.equal(cleanMessages([{role:'assistant',content:5}]).length,0);});
+test('backup rejects invalid roles and malformed records instead of losing data',()=>{assert.throws(()=>cleanBackup({}));assert.throws(()=>cleanMessages([{role:'assistant',content:5}]));assert.throws(()=>cleanBackup({format:'daemon.local.web.v1',chats:[{title:'Test',messages:[{role:'system',content:'bad'}]}],notes:[]}));});

@@ -29,11 +29,45 @@ export function planModel(profile,bytes,requested=2048,mode='auto') {
 export function checkHeader(bytes) {return bytes.length>=8&&bytes[0]===71&&bytes[1]===71&&bytes[2]===85&&bytes[3]===70&&[2,3].includes(new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength).getUint32(4,true));}
 export const fmtBytes=n=>n>=1024**3?(n/1024**3).toFixed(2)+' GiB':Math.round(n/MiB)+' MiB';
 export function countingCorrect(s){return String(s).trim().split(',').map(x=>x.trim()).join(',')===Array.from({length:15},(_,i)=>i+1).join(',');}
-export function cleanMessages(list){return Array.isArray(list)?list.filter(x=>x&&['user','assistant'].includes(x.role)&&typeof x.content==='string').slice(-100).map(x=>({role:x.role,content:x.content.slice(0,24000),...(Array.isArray(x.sources)?{sources:x.sources.slice(0,4).filter(s=>s&&typeof s.filename==="string"&&typeof s.excerpt==="string").map(s=>({sourceIndex:Number(s.sourceIndex)||1,filename:s.filename.slice(0,160),section:String(s.section||"").slice(0,120),excerpt:s.excerpt.slice(0,2600)}))}:{})})):[];}
+// Backups must restore all valid records, or fail before changing the workspace.
+const validRecord=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
+function requireField(ok,message){if(!ok)throw new Error('Backup not restored: '+message);}
+function safeSource(s,docIds){
+  requireField(validRecord(s)&&Number.isInteger(s.sourceIndex)&&s.sourceIndex>0&&typeof s.filename==='string'&&typeof s.excerpt==='string','invalid source citation.');
+  requireField(s.section==null||typeof s.section==='string','invalid source section.');
+  return {sourceIndex:s.sourceIndex,filename:s.filename,section:s.section??'',excerpt:s.excerpt,
+    ...(typeof s.documentId==='string'?{documentId:docIds.get(s.documentId)||s.documentId}:{}),
+    ...(Number.isInteger(s.chunkIndex)?{chunkIndex:s.chunkIndex}:{})};
+}
+export function cleanMessages(list,docIds=new Map()){
+  requireField(Array.isArray(list),'missing messages.');
+  return list.map(m=>{
+    requireField(validRecord(m)&&['user','assistant'].includes(m.role)&&typeof m.content==='string','invalid message.');
+    requireField(m.sources===undefined||Array.isArray(m.sources),'invalid message sources.');
+    return {role:m.role,content:m.content,...(m.sources===undefined?{}:{sources:m.sources.map(s=>safeSource(s,docIds))})};
+  });
+}
 export function cleanBackup(data) {
-  if(!data||data.format!=='daemon.local.web.v1'||!Array.isArray(data.chats)||!Array.isArray(data.notes))throw new Error('Not a Dæmon.Local web backup.');
-  const chats=data.chats.slice(0,100).map(c=>({id:crypto.randomUUID(),title:String(c?.title||'New chat').slice(0,80),messages:cleanMessages(c?.messages)}));
-  const notes=data.notes.slice(0,200).map(n=>({id:crypto.randomUUID(),text:String(n?.text||'').slice(0,8000)})).filter(n=>n.text.trim());
-  let total=0;const docs=(Array.isArray(data.docs)?data.docs:[]).slice(0,32).filter(d=>d&&typeof d.name==="string"&&typeof d.text==="string"&&/\.(txt|md|markdown)$/i.test(d.name)&&d.text.trim()&&!d.text.includes("\0")&&d.text.length<=2000000).filter(d=>(total+=d.text.length)<=4000000).map(d=>({id:crypto.randomUUID(),name:d.name.slice(0,160),text:d.text}));
+  requireField(validRecord(data)&&data.format==='daemon.local.web.v1'&&Array.isArray(data.chats)&&Array.isArray(data.notes)&&(data.docs===undefined||Array.isArray(data.docs)),'not a Dæmon.Local web backup.');
+  const docIds=new Map(),docs=(data.docs||[]).map(d=>{
+    requireField(validRecord(d)&&typeof d.name==='string'&&typeof d.text==='string'&&d.text.trim()&&!d.text.includes('\0')&&d.text.length<=2000000,'invalid vault document.');
+    const id=crypto.randomUUID();if(typeof d.id==='string')docIds.set(d.id,id);
+    return {id,name:d.name,text:d.text};
+  });
+  const chats=data.chats.map(c=>{
+    requireField(validRecord(c)&&typeof c.title==='string','invalid conversation title.');
+    return {id:crypto.randomUUID(),title:c.title,messages:cleanMessages(c.messages,docIds)};
+  });
+  const notes=data.notes.map(n=>{
+    requireField(validRecord(n)&&typeof n.text==='string'&&n.text.trim(),'invalid note.');
+    return {id:crypto.randomUUID(),text:n.text};
+  });
   return {chats,notes,docs};
+}
+export function prepareRestore(state,backup){
+  const imported=cleanBackup(backup),docs=[...(state.docs||[]),...imported.docs];
+  requireField(docs.length<=32,'the combined vault exceeds 32 documents. Remove documents or restore into an empty workspace.');
+  requireField(docs.reduce((n,d)=>n+d.text.length,0)<=4000000,'the combined vault exceeds 4 million characters.');
+  return {state:{...state,chats:[...state.chats,...imported.chats],notes:[...state.notes,...imported.notes],docs},
+    counts:{chats:imported.chats.length,notes:imported.notes.length,docs:imported.docs.length,messages:imported.chats.reduce((n,c)=>n+c.messages.length,0)}};
 }

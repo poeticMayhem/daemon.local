@@ -1,7 +1,7 @@
 import './style.css';
 import {mountShark} from './shark.js';
 import {retrieve,vaultPrompt,validateDocument} from './vault.js';
-import {detectDevice,planModel,checkHeader,fmtBytes,countingCorrect,cleanBackup} from './device.js';
+import {detectDevice,planModel,checkHeader,fmtBytes,countingCorrect,prepareRestore} from './device.js';
 import {readModel,saveModel,deleteModel,initialState,readState,writeState,makeBackup} from './storage.js';
 import {LocalEngine,engineAssets} from './engine.js';
 const app=document.querySelector('#app');
@@ -172,7 +172,22 @@ $('benchmark').onclick=benchmark;$('addNote').onclick=()=>{const text=$('noteTex
 $('diagnostics').onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify({version:'web 0.1.0',profile,backend:engine.backend,context:state.ctx,modelBytes:model?.bytes||0,cached,chats:state.chats.length,notes:state.notes.length,documents:state.docs.length},null,2));feedback('Diagnostics copied (no chat or document text).');}catch{feedback('Clipboard unavailable.','error');}};
 $('wipe').onclick=async()=>{if(generating||busy)return;if(!confirm('Permanently delete all local conversations, notes, vault documents and cached model?'))return;try{await engine.close();await deleteModel();state=initialState();ready=false;model=null;cached=false;state.active=state.chats[0].id;save();setTheme();showView('chat');modelStatus('Local data wiped.');}catch(e){feedback('Could not wipe all storage: '+e.message,'error');}};
 $('backup').onclick=()=>{const b=new Blob([JSON.stringify(makeBackup(state),null,2)],{type:'application/json'});const u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download='daemon-local-web-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),3000);};
-$('restore').onclick=()=>$('backupFile').click();$('backupFile').onchange=async e=>{try{const f=e.target.files?.[0];if(!f)return;if(f.size>16*1024*1024)throw new Error('Backup is too large.');const s=cleanBackup(JSON.parse(await f.text()));if(confirm('Add these chats and notes to this browser?')){state.chats.push(...s.chats);state.notes.push(...s.notes);for(const d of s.docs){if(state.docs.length>=32)break;if(state.docs.reduce((n,x)=>n+x.text.length,0)+d.text.length<=4000000)state.docs.push(d);}save();render();feedback('Backup imported.');}}catch(e){feedback(e.message||'Invalid backup.','error');}finally{e.target.value='';}};
+$('restore').onclick=()=>$('backupFile').click();$('backupFile').onchange=async e=>{
+  try{
+    const f=e.target.files?.[0];if(!f)return;
+    if(generating||busy)throw new Error('Wait for local inference or model setup to finish before restoring.');
+    if(f.size>16*1024*1024)throw new Error('Backup exceeds the 16 MiB import limit. Nothing was changed.');
+    const data=JSON.parse(await f.text());
+    if(generating||busy)throw new Error('Wait for local inference or model setup to finish before restoring.');
+    const {state:next,counts}=prepareRestore(state,data);
+    if(confirm('Add '+counts.chats+' conversations ('+counts.messages+' messages), '+counts.notes+' notes and '+counts.docs+' documents? All existing data will be kept.')){
+      // localStorage.setItem is atomic on quota failure. Never mutate live state until it succeeds.
+      try{writeState(next);}catch{throw new Error('Not enough browser storage or storage is disabled. Nothing was restored. Keep your backup.');}
+      state=next;showView('chat');feedback('Backup imported: '+counts.chats+' conversations, '+counts.messages+' messages, '+counts.notes+' notes and '+counts.docs+' documents.');
+    }
+  }catch(e){showView('chat');feedback(e.message||'Invalid backup; nothing was restored.','error');}
+  finally{e.target.value='';}
+};
 $('persist').onclick=async()=>{try{const ok=await navigator.storage?.persist?.();$('cacheStatus').textContent=ok?'Persistent storage granted by this browser.':'Browser did not grant persistence. Continue exporting backups.';}catch{$('cacheStatus').textContent='Persistent storage unavailable.';}};
 function connection(){ $('connection').textContent=navigator.onLine?'LOCAL SESSION':'OFFLINE / LOCAL SESSION'; }addEventListener('online',connection);addEventListener('offline',connection);
 async function offlineCheck(){
