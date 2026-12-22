@@ -15,14 +15,17 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -77,7 +80,10 @@ internal fun OnboardingScreen(vm: ChatStore) {
             )
         },
     ) {
-        DaemonScene(Modifier.matchParentSize(), palette, active = true, interactive = true)
+        DaemonScene(
+            Modifier.matchParentSize(), palette, active = true, interactive = true,
+            roamTop = 90.dp, roamBottom = 320.dp,
+        )
         Box(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(.64f)
                 .background(Brush.verticalGradient(listOf(Color.Transparent, palette.bg.copy(alpha = .9f), palette.bg))),
@@ -114,15 +120,21 @@ internal fun OnboardingScreen(vm: ChatStore) {
                 },
                 label = "onboarding act",
             ) { current ->
+                val headingShadow = Shadow(palette.bg.copy(alpha = .62f), Offset(0f, 2f), 12f)
+                val bodyShadow = Shadow(palette.bg.copy(alpha = .52f), Offset(0f, 1f), 7f)
                 Column(Modifier.fillMaxWidth().padding(bottom = 18.dp)) {
                     KickerFlag(ACT_KICKERS[current], palette, accent = true)
                     Spacer(Modifier.height(14.dp))
                     Text(
                         ACT_TITLES[current], color = palette.text, fontFamily = Serif, fontSize = 38.sp,
                         fontWeight = FontWeight.Normal, lineHeight = 42.sp, letterSpacing = (-0.5).sp,
+                        style = LocalTextStyle.current.copy(shadow = headingShadow),
                     )
                     Spacer(Modifier.height(12.dp))
-                    Text(ACT_BODIES[current], color = palette.muted, fontSize = 14.5.sp, lineHeight = 22.sp)
+                    Text(
+                        ACT_BODIES[current], color = palette.muted, fontSize = 14.5.sp, lineHeight = 22.sp,
+                        style = LocalTextStyle.current.copy(shadow = bodyShadow),
+                    )
                     Spacer(Modifier.height(22.dp))
                     if (current == 4) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -1,195 +1,86 @@
 package app.offllm
 
 import android.animation.ValueAnimator
+import android.graphics.Bitmap as AndroidBitmap
+import android.graphics.Canvas as NativeCanvas
+import android.graphics.Color as NativeColor
 import android.graphics.Paint
-import android.graphics.PathMeasure
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
+import android.graphics.PorterDuffXfermode
+import android.graphics.RadialGradient
+import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
-import android.os.SystemClock
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.Spring
+import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateOffsetAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
-import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.cos
-import kotlin.math.max
+import kotlin.math.floor
 import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
-import kotlin.math.sqrt
-import kotlin.random.Random
-
-private const val TAU = 2 * PI
-private val marks = arrayOf(".", ":", "+", "-", "=", "|", "/", "\\")
-
-private data class Grain(val x: Float, val y: Float, val light: Float, val phase: Float)
-private data class Rune(val x: Float, val y: Float, val weight: Float, val char: String, val phase: Float)
-internal data class Ripple(val x: Float, val y: Float, val start: Long)
-
-private val grain = Random(426).let { r ->
-    List(55) { Grain(r.nextFloat(), r.nextFloat(), r.nextFloat(), r.nextFloat()) }
-}
-
-private class Etching {
-    private val rng = Random(518)
-    private val ink = ArrayList<Rune>(450)
-    private val position = FloatArray(2)
-    private val tangent = FloatArray(2)
-    fun line(weight: Float, step: Float = 3.0f, draw: android.graphics.Path.() -> Unit) {
-        val m = PathMeasure(android.graphics.Path().apply(draw), false)
-        var d = 0f
-        while (d < m.length && m.getPosTan(d, position, tangent)) {
-            val dx = tangent[0]; val dy = tangent[1]
-            val kind = when {
-                rng.nextFloat() < .25f -> rng.nextInt(0, 3)
-                abs(dy) < .34f -> if (rng.nextFloat() < .25f) 4 else 3
-                abs(dx) < .36f -> 5
-                dx * dy < 0 -> 6
-                else -> 7
-            }
-            ink.add(Rune(position[0], position[1], weight * (.73f + .27f * rng.nextFloat()), marks[kind], rng.nextFloat()))
-            d += step * (.86f + .31f * rng.nextFloat())
-        }
-    }
-    fun finish(): List<Rune> = ink
-}
-
-// Original vector contours sampled into individual monospace characters; no image is embedded.
-private fun ramEtching(): List<Rune> = Etching().apply {
-    // Left horn: tight receding curl.
-    line(.83f) {
-        moveTo(77f, 94f); cubicTo(65f, 71f, 64f, 36f, 47f, 25f); cubicTo(27f, 11f, 8f, 23f, 8f, 47f)
-        cubicTo(6f, 71f, 24f, 96f, 40f, 106f); cubicTo(49f, 114f, 57f, 109f, 58f, 102f)
-        cubicTo(59f, 98f, 55f, 92f, 50f, 90f)
-    }
-    line(.69f) {
-        moveTo(50f, 90f); cubicTo(48f, 98f, 44f, 96f, 40f, 92f); cubicTo(26f, 80f, 21f, 62f, 24f, 50f)
-        cubicTo(28f, 32f, 38f, 31f, 48f, 41f); cubicTo(62f, 56f, 57f, 77f, 70f, 99f)
-    }
-    line(.37f, 3.5f) {
-        moveTo(73f, 92f); cubicTo(63f, 69f, 65f, 48f, 52f, 35f); cubicTo(34f, 16f, 17f, 29f, 17f, 49f)
-        cubicTo(16f, 72f, 32f, 93f, 45f, 101f)
-    }
-    // Right horn: a long sweeping outer ridge, with an exposed, hollow curl.
-    line(.96f, 2.8f) {
-        moveTo(91f, 89f); cubicTo(96f, 56f, 124f, 16f, 157f, 12f); cubicTo(191f, 8f, 210f, 31f, 210f, 62f)
-        cubicTo(209f, 91f, 195f, 122f, 177f, 129f); cubicTo(169f, 132f, 163f, 126f, 160f, 117f)
-        lineTo(164f, 112f); lineTo(169f, 118f); cubicTo(177f, 125f, 187f, 106f, 190f, 94f)
-        cubicTo(199f, 63f, 188f, 46f, 168f, 45f); cubicTo(153f, 43f, 142f, 55f, 138f, 72f)
-        cubicTo(136f, 81f, 134f, 91f, 125f, 100f)
-    }
-    line(.56f, 3.2f) {
-        moveTo(97f, 90f); cubicTo(106f, 54f, 134f, 24f, 158f, 20f); cubicTo(184f, 16f, 202f, 31f, 202f, 58f)
-        cubicTo(205f, 83f, 189f, 119f, 178f, 123f)
-    }
-    line(.48f, 3.2f) {
-        moveTo(106f, 95f); cubicTo(117f, 71f, 124f, 43f, 146f, 34f); cubicTo(171f, 22f, 195f, 39f, 195f, 61f)
-        cubicTo(196f, 72f, 194f, 83f, 191f, 92f)
-    }
-    line(.26f, 3.9f) {
-        moveTo(117f, 89f); cubicTo(130f, 71f, 128f, 51f, 146f, 43f); cubicTo(157f, 37f, 168f, 37f, 178f, 41f)
-    }
-    // Broken cross ribs follow the curvature without coloring in the negative space.
-    for ((x, y, dx, dy) in listOf(
-        listOf(13, 45, 8, 5), listOf(17, 63, 7, 2), listOf(25, 77, 7, 0), listOf(34, 89, 7, -3),
-        listOf(58, 50, -8, 5), listOf(64, 69, -8, 4), listOf(67, 81, -8, 2),
-        listOf(107, 56, 14, 7), listOf(115, 44, 13, 9), listOf(126, 33, 9, 9), listOf(136, 25, 7, 10),
-        listOf(101, 70, 12, 5), listOf(111, 82, 11, 4), listOf(200, 66, -8, 0),
-        listOf(197, 83, -7, -2), listOf(193, 97, -7, -4), listOf(187, 110, -6, -4),
-    )) {
-        line(.39f, 2.6f) {
-            moveTo(x.toFloat(), y.toFloat()); lineTo((x + dx).toFloat(), (y + dy).toFloat())
-        }
-    }
-    // Bony crown, angular eye sockets, long cheekbones and split jaw.
-    line(.90f, 2.55f) {
-        moveTo(66f, 106f); lineTo(76f, 92f); lineTo(92f, 89f); lineTo(107f, 100f); lineTo(125f, 95f)
-        lineTo(145f, 102f); lineTo(153f, 117f); lineTo(168f, 126f); lineTo(164f, 133f)
-        lineTo(148f, 132f); lineTo(140f, 145f); lineTo(128f, 155f); lineTo(121f, 177f)
-        lineTo(109f, 196f); lineTo(99f, 195f); lineTo(94f, 189f); lineTo(88f, 194f); lineTo(78f, 192f)
-        lineTo(69f, 172f); lineTo(68f, 157f); lineTo(57f, 146f); lineTo(49f, 130f); lineTo(34f, 129f)
-        lineTo(27f, 124f); lineTo(31f, 119f); lineTo(50f, 117f); lineTo(59f, 108f); lineTo(66f, 106f)
-    }
-    line(.89f, 2.4f) {
-        moveTo(59f, 123f); lineTo(66f, 115f); lineTo(80f, 116f); lineTo(90f, 123f); lineTo(84f, 135f)
-        lineTo(69f, 137f); lineTo(62f, 132f); lineTo(59f, 123f)
-    }
-    line(.89f, 2.4f) {
-        moveTo(106f, 124f); lineTo(119f, 115f); lineTo(137f, 115f); lineTo(144f, 123f); lineTo(137f, 136f)
-        lineTo(124f, 141f); lineTo(112f, 138f); lineTo(106f, 124f)
-    }
-    line(.65f, 2.4f) {
-        moveTo(97f, 130f); lineTo(94f, 143f); lineTo(87f, 155f); lineTo(94f, 159f)
-        lineTo(99f, 153f); lineTo(105f, 158f); lineTo(110f, 152f); lineTo(103f, 138f); lineTo(100f, 132f)
-    }
-    line(.54f, 2.6f) {
-        moveTo(69f, 143f); lineTo(77f, 149f); lineTo(76f, 163f); lineTo(80f, 177f); lineTo(91f, 180f)
-        lineTo(107f, 178f); lineTo(115f, 169f); lineTo(117f, 157f); lineTo(131f, 148f)
-    }
-    line(.64f, 2.2f) {
-        moveTo(81f, 185f); lineTo(88f, 185f); lineTo(96f, 183f); lineTo(105f, 185f); lineTo(113f, 181f)
-    }
-    line(.35f, 2.7f) { moveTo(73f, 107f); lineTo(88f, 101f); lineTo(97f, 105f); lineTo(100f, 118f) }
-    line(.35f, 2.7f) { moveTo(111f, 108f); lineTo(124f, 104f); lineTo(138f, 108f) }
-    line(.29f, 2.7f) { moveTo(53f, 129f); lineTo(60f, 140f); lineTo(67f, 145f) }
-    line(.29f, 2.7f) { moveTo(147f, 127f); lineTo(142f, 138f); lineTo(131f, 144f) }
-}.finish()
 
 @Composable
-internal fun phase(active: Boolean, cycleMs: Int): State<Float> {
-    val enabled = remember { ValueAnimator.areAnimatorsEnabled() }
-    val still = remember { mutableFloatStateOf(.15f) }
-    if (!active || !enabled) return still
-    return rememberInfiniteTransition(label = "Dæmon rhythm").animateFloat(
-        0f, 1f, infiniteRepeatable(tween(cycleMs, easing = LinearEasing)), label = "phase",
+internal fun daemonPhase(active: Boolean, cycleMs: Int): Float {
+    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "daemon-phase")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            animation = androidx.compose.animation.core.tween(cycleMs, easing = androidx.compose.animation.core.LinearEasing),
+        ),
+        label = "daemon-phase-value",
     )
+    return if (active && ValueAnimator.areAnimatorsEnabled()) phase else 0f
 }
 
-/** Continuous scene clock in seconds; freezes when the scene is inactive or animations are disabled. */
 @Composable
-internal fun rememberSceneTime(active: Boolean): State<Float> {
-    val enabled = remember { ValueAnimator.areAnimatorsEnabled() }
-    val time = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(active, enabled) {
-        if (!active || !enabled) return@LaunchedEffect
-        val start = withFrameNanos { it }
-        while (true) {
-            withFrameNanos { now -> time.floatValue = (now - start) / 1_000_000_000f }
+internal fun SignalDots(modifier: Modifier = Modifier, palette: Palette) {
+    val phase = daemonPhase(true, 1050)
+    Canvas(modifier) {
+        val step = size.width / 3f
+        for (i in 0..2) {
+            val wave = ((phase + i * 0.2f) % 1f)
+            val alpha = 0.28f + 0.72f * ((1f - kotlin.math.abs(wave * 2f - 1f)).coerceIn(0f, 1f))
+            drawCircle(color = palette.tint.copy(alpha = alpha), radius = size.height * 0.29f, center = Offset(step * (i + 0.5f), size.height * 0.5f))
         }
     }
-    return time
 }
 
 /**
- * The live ASCII dæmon: an original ram-skull glyph etching floating in a halftone current.
- * Tapping sends ripples through the field and gently pulls the etching toward the touch.
+ * Full-bleed interactive underwater field: an ASCII/Bitmap shark school built from
+ * 1,280 weighted surface samples, swimming over a micro-dot grid in dp coordinates.
+ * The shark wanders on its own, chases taps in open water with a glyph ripple, and
+ * bursts away with bubbles when touched. It dims and stops taking input once a
+ * conversation begins, exactly like Blorple's reference scene.
  */
 @Composable
 internal fun DaemonScene(
@@ -199,94 +90,376 @@ internal fun DaemonScene(
     dim: Float = 1f,
     generating: Boolean = false,
     interactive: Boolean = true,
-    assemble: Float = 1f,
+    roamTop: Dp = 110.dp,
+    roamBottom: Dp = 205.dp,
 ) {
     val animated = remember { ValueAnimator.areAnimatorsEnabled() }
-    val time = rememberSceneTime(active && animated)
-    var target by remember { mutableStateOf(Offset.Zero) }
-    val drift = animateOffsetAsState(
-        targetValue = target,
-        animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessLow),
-        label = "ambient drift",
-    )
-    val tapModifier = if (interactive) Modifier.pointerInput(Unit) {
-        detectTapGestures { pos ->
-            val w = size.width.toFloat(); val h = size.height.toFloat()
-            target = Offset(
-                ((pos.x - w * .5f) / w * 26f).coerceIn(-16f, 16f),
-                ((pos.y - h * .42f) / h * 20f).coerceIn(-12f, 12f),
-            )
-        }
-    } else Modifier
+    val sim = remember { SharkSimulation() }
+    val renderer = remember { SharkRenderer() }
+    val density = LocalDensity.current.density
+    val view = LocalView.current
+    val roamTopDp = with(LocalDensity.current) { roamTop.toPx() } / density
+    val roamBottomDp = with(LocalDensity.current) { roamBottom.toPx() } / density
+    var sceneSize by remember { mutableStateOf(IntSize.Zero) }
+    var tick by remember { mutableIntStateOf(0) }
+    val widthDp = sceneSize.width / density
+    val heightDp = sceneSize.height / density
 
-    val background = modifier.then(tapModifier).drawWithCache {
-        val wash = Brush.verticalGradient(0f to palette.bg, 0.55f to palette.bgDeep, 1f to palette.bg)
-        onDrawBehind { drawRect(wash) }
+    LaunchedEffect(active, animated, sceneSize) {
+        if (!active || !animated || sceneSize.width == 0) return@LaunchedEffect
+        var last = 0L
+        var pending = 0f
+        while (true) {
+            withFrameNanos { now ->
+                if (last == 0L) {
+                    last = now
+                    pending = 0.016f
+                } else {
+                    val dt = ((now - last) / 1_000_000_000f).coerceIn(0.001f, 0.04f)
+                    last = now
+                    pending += dt
+                    if (pending >= 1f / 30f) {
+                        val step = pending.coerceIn(0.001f, 0.05f)
+                        pending = 0f
+                        sim.step(step, widthDp, heightDp, roamTopDp, roamBottomDp)
+                        tick++
+                    }
+                }
+            }
+        }
     }
 
-    Canvas(background) {
-        val t = time.value
-        val w = size.width
-        val h = size.height
+    val haptic: (Boolean) -> Unit = { burst ->
+        val kind = if (burst) HapticFeedbackConstants.VIRTUAL_KEY else HapticFeedbackConstants.CLOCK_TICK
+        view.performHapticFeedback(kind)
+    }
+    val input = if (interactive) {
+        Modifier.pointerInput(interactive, widthDp, heightDp, roamTopDp, roamBottomDp, density) {
+            detectTapGestures { pos ->
+                sim.handleTap(
+                    pos.x / density, pos.y / density,
+                    widthDp, heightDp, roamTopDp, roamBottomDp, haptic,
+                )
+                tick++
+            }
+        }
+    } else {
+        Modifier
+    }
+
+    Canvas(modifier.onSizeChanged { sceneSize = it }.then(input)) {
+        tick
         val d = dim.coerceIn(0f, 1f)
-        val breathe = 1f + (if (generating) .10f * sin(t * 2.2f).toFloat() else .025f * sin(t * .7f).toFloat())
-
-        val topRadius = min(w, h) * .72f
-        val topCentre = Offset(w * .88f + drift.value.x * .7f, h * .10f + drift.value.y)
-        drawCircle(
-            Brush.radialGradient(
-                listOf(palette.tint.copy(alpha = .22f * d * breathe), palette.tint.copy(alpha = .07f * d), Color.Transparent),
-                center = topCentre, radius = topRadius,
+        drawRect(
+            Brush.verticalGradient(
+                0f to palette.bg,
+                0.55f to palette.bgDeep,
+                1f to palette.bg,
             ),
-            radius = topRadius, center = topCentre,
         )
+        if (d <= 0.005f) return@Canvas
 
-        val lowRadius = min(w, h) * .62f
-        val lowCentre = Offset(w * .06f - drift.value.x * .5f, h * .88f - drift.value.y)
-        drawCircle(
-            Brush.radialGradient(
-                listOf(palette.accentAlt.copy(alpha = .12f * d), Color.Transparent),
-                center = lowCentre, radius = lowRadius,
+        val breathe = if (generating) 0.06f * sin(sim.timeSec * 2.2f) else 0f
+        val washAlpha = (if (palette.light) 0.085f else 0.20f) * d * (1f + breathe)
+        val centre = Offset(size.width * 0.5f, -size.height * 0.04f)
+        val wash = Brush.radialGradient(
+            colors = listOf(
+                palette.tint.copy(alpha = washAlpha),
+                palette.tint.copy(alpha = washAlpha * 0.34f),
+                Color.Transparent,
             ),
-            radius = lowRadius, center = lowCentre,
+            center = centre,
+            radius = size.width * 0.96f,
         )
-
-        for (i in 0 until 9) {
-            val ph = t * .07f + i * 1.71f
-            val fx = (i * .37f + .06f * sin(ph) + 1f) % 1f
-            val fy = (i * .61f + .05f * cos(ph * .8f) + 1f) % 1f
-            val rise = if (generating) (1f - ((t * .035f + i * .17f) % 1f)).let { it * .08f } else 0f
-            val centre = Offset((.12f + .76f * fx) * w + drift.value.x, (.16f + .68f * (fy - rise + 1f) % 1f) * h)
-            drawCircle(
-                palette.tint.copy(alpha = (.13f + .06f * sin(ph).toFloat()) * d),
-                radius = (2.2f + (i % 3) * 1.5f).dp.toPx(),
-                center = centre,
-            )
+        scale(scaleX = 1f, scaleY = 0.68f, pivot = centre) {
+            drawCircle(brush = wash, radius = size.width * 0.96f, center = centre)
         }
 
-        if (generating) {
-            val ring = min(w, h) * (.30f + .012f * sin(t * 1.7f).toFloat())
-            drawCircle(
-                palette.tint.copy(alpha = .10f * d), radius = ring,
-                center = Offset(w * .5f, h * .40f), style = Stroke(1.2.dp.toPx()),
-            )
+        sim.ensureSeeded(widthDp, heightDp, roamTopDp, roamBottomDp)
+        drawIntoCanvas { canvas ->
+            renderer.draw(canvas, size, density, sim, palette, d)
         }
     }
 }
 
-@Composable
-internal fun SignalDots(modifier: Modifier, palette: Palette) {
-    val rhythm = phase(true, 1500)
-    Canvas(modifier) {
-        val p = rhythm.value * TAU
-        for (i in 0..2) {
-            val amplitude = (sin(p - i * 1.0) + 1).toFloat() / 2f
-            val x = size.width * (.18f + i * .31f)
-            val y = size.height * (.58f - amplitude * .14f)
-            val span = size.height * .13f
-            val ink = palette.accent.copy(alpha = .26f + .67f * amplitude)
-            drawLine(ink, Offset(x - span, y), Offset(x + span, y), strokeWidth = 1.4f)
-            drawLine(ink, Offset(x, y - span), Offset(x, y + span), strokeWidth = 1.4f)
+private fun argb(a: Float, r: Int, g: Int, b: Int): Int =
+    (a.coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255).shl(24) or
+        ((r and 255) shl 16) or ((g and 255) shl 8) or (b and 255)
+
+private fun mixChannel(from: Int, to: Int, t: Float): Int =
+    (from + (to - from) * t).roundToInt().coerceIn(0, 255)
+
+private class SharkRenderer {
+    private var cols = 0
+    private var rows = 0
+    private var cellPx = 0f
+    private var field = FloatArray(0)
+    private var dotPoints = FloatArray(0)
+    private var dotCount = 0
+    private var glow: AndroidBitmap? = null
+    private var bloomKey = 0
+    private val bloomFilters = arrayOfNulls<PorterDuffColorFilter>(4)
+
+    private val dotPaint = Paint().apply {
+        strokeCap = Paint.Cap.SQUARE
+        isAntiAlias = false
+    }
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.MONOSPACE
+        isSubpixelText = true
+    }
+    private val shapePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD)
+    }
+    private val dst = RectF()
+    private val fieldFm = Paint.FontMetrics()
+    private val waterFm = Paint.FontMetrics()
+    private val bayer = intArrayOf(0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5)
+
+    private fun ensureGrid(w: Float, h: Float, cell: Float) {
+        if (w <= 0f || h <= 0f) return
+        val c = ceil(w / cell).toInt().coerceAtLeast(4)
+        val r = ceil(h / cell).toInt().coerceAtLeast(4)
+        if (c == cols && r == rows && cell == cellPx) return
+        cols = c
+        rows = r
+        cellPx = cell
+        field = FloatArray(c * r)
+        var count = 0
+        for (row in 1 until r step 2) {
+            for (col in 1 until c step 2) count++
+        }
+        dotPoints = FloatArray(count * 2)
+        var i = 0
+        for (row in 1 until r step 2) {
+            for (col in 1 until c step 2) {
+                dotPoints[i++] = col * cell + cell * 0.5f
+                dotPoints[i++] = row * cell + cell * 0.5f
+            }
+        }
+        dotCount = count
+    }
+
+    private fun ensureGlow() {
+        if (glow != null) return
+        val bitmap = AndroidBitmap.createBitmap(64, 64, AndroidBitmap.Config.ARGB_8888)
+        val c = NativeCanvas(bitmap)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.shader = RadialGradient(
+            32f, 32f, 32f,
+            intArrayOf(
+                NativeColor.argb(255, 255, 255, 255),
+                NativeColor.argb(90, 255, 255, 255),
+                NativeColor.argb(0, 255, 255, 255),
+            ),
+            floatArrayOf(0f, 0.42f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        c.drawCircle(32f, 32f, 32f, p)
+        glow = bitmap
+    }
+
+    private fun updateBloomFilters(tr: Int, tg: Int, tb: Int) {
+        val key = (tr shl 16) or (tg shl 8) or tb
+        if (key == bloomKey && bloomFilters[0] != null) return
+        bloomKey = key
+        bloomFilters[0] = PorterDuffColorFilter(NativeColor.rgb(244, 249, 255), PorterDuff.Mode.SRC_IN)
+        bloomFilters[1] = PorterDuffColorFilter(
+            NativeColor.rgb(min(255, tr + 95), min(255, tg + 80), min(255, tb + 65)),
+            PorterDuff.Mode.SRC_IN,
+        )
+        bloomFilters[2] = PorterDuffColorFilter(NativeColor.rgb(tr, tg, tb), PorterDuff.Mode.SRC_IN)
+    }
+
+    private fun bloom(
+        native: NativeCanvas,
+        cx: Float, cy: Float,
+        diameter: Float, tier: Int, alpha: Float,
+    ) {
+        if (alpha <= 0.003f) return
+        val bitmap = glow ?: return
+        val filter = bloomFilters[tier] ?: return
+        glowPaint.colorFilter = filter
+        glowPaint.alpha = (alpha.coerceIn(0f, 1f) * 255f).roundToInt()
+        dst.set(cx - diameter * 0.5f, cy - diameter * 0.5f, cx + diameter * 0.5f, cy + diameter * 0.5f)
+        native.drawBitmap(bitmap, null, dst, glowPaint)
+    }
+
+    fun draw(
+        canvas: androidx.compose.ui.graphics.Canvas,
+        size: Size,
+        density: Float,
+        sim: SharkSimulation,
+        palette: Palette,
+        dim: Float,
+    ) {
+        val w = size.width
+        val h = size.height
+        if (w <= 0f || h <= 0f) return
+        val native = canvas.nativeCanvas
+        val cell = SharkField.CELL_DP * density
+        ensureGrid(w, h, cell)
+        val colsL = cols
+        val rowsL = rows
+        val cellL = cellPx
+
+        val tr = (palette.tint.red * 255f).roundToInt().coerceIn(0, 255)
+        val tg = (palette.tint.green * 255f).roundToInt().coerceIn(0, 255)
+        val tb = (palette.tint.blue * 255f).roundToInt().coerceIn(0, 255)
+        val inkR = 17
+        val inkG = 19
+        val inkB = 24
+        val waterR = min(255, tr + ((255 - tr) * 0.36f).roundToInt())
+        val waterG = min(255, tg + ((255 - tg) * 0.36f).roundToInt())
+        val waterB = min(255, tb + ((255 - tb) * 0.36f).roundToInt())
+        val rampLen = SharkField.RAMP.length
+        val darkTier0R = 244
+        val darkTier0G = 249
+        val darkTier0B = 255
+        val darkTier1R = min(255, tr + 95)
+        val darkTier1G = min(255, tg + 80)
+        val darkTier1B = min(255, tb + 65)
+
+        if (dotCount > 0) {
+            dotPaint.strokeWidth = 1.25f * density
+            dotPaint.color = if (palette.light) {
+                argb(0.12f * dim, inkR, inkG, inkB)
+            } else {
+                argb(0.18f * dim, waterR, waterG, waterB)
+            }
+            native.drawPoints(dotPoints, 0, dotCount, dotPaint)
+        }
+
+        java.util.Arrays.fill(field, 0f)
+        val rot = sim.heading + PI.toFloat()
+        val cosA = cos(rot)
+        val sinA = sin(rot)
+        val sharkScale = min(w, h) * 0.37f
+        val originX = sim.x * density
+        val originY = sim.y * density
+        for (sp in SharkField.points) {
+            val spineNorm = ((sp.u + 0.96f) / 2.28f).coerceIn(0f, 1f)
+            val tailSwing = sin(sim.swimPhase - sp.u * 2.9f) * (0.015f + spineNorm.pow(1.8f) * 0.25f)
+            val turnBend = -sim.turnRate * 0.13f * (sp.u * sp.u)
+            val localV = sp.v + tailSwing + turnBend
+            val px = originX + (sp.u * cosA - localV * sinA) * sharkScale
+            val py = originY + (sp.u * sinA + localV * cosA) * sharkScale
+            val gx = floor(px / cellL).toInt()
+            val gy = floor(py / cellL).toInt()
+            if (gx < 1 || gx >= colsL - 1 || gy < 1 || gy >= rowsL - 1) continue
+            val idx = gy * colsL + gx
+            val weight = sp.w
+            field[idx] += weight * 0.62f
+            field[idx - 1] += weight * 0.14f
+            field[idx + 1] += weight * 0.14f
+            field[idx - colsL] += weight * 0.14f
+            field[idx + colsL] += weight * 0.14f
+        }
+
+        textPaint.textSize = cellL * 1.36f
+        textPaint.getFontMetrics(fieldFm)
+        val baselineOffset = -(fieldFm.ascent + fieldFm.descent) * 0.5f
+        val dark = !palette.light
+        if (dark) {
+            ensureGlow()
+            updateBloomFilters(tr, tg, tb)
+        }
+        val globalFade = 0.94f
+
+        for (r in 0 until rowsL) {
+            val rowOff = r * colsL
+            val py = r * cellL + cellL * 0.5f
+            val bayerRow = (r and 3) * 4
+            for (c in 0 until colsL) {
+                val raw = field[rowOff + c]
+                if (raw < 0.09f) continue
+                val d = (raw / 1.32f).coerceIn(0f, 1f)
+                val charIdx = (min(d, 0.999f) * rampLen).toInt()
+                val px = c * cellL + cellL * 0.5f
+                if (!dark) {
+                    val thresh = (bayer[bayerRow + (c and 3)] + 0.5f) / 16f
+                    if (d > 0.52f && d > thresh) {
+                        val square = cellL * (0.42f + d * 0.50f).coerceIn(0.42f, 0.90f)
+                        val t = if (d > 0.78f) 0f else 0.28f
+                        shapePaint.color = argb(
+                            (if (d > 0.76f) 0.96f else 0.90f) * globalFade * dim,
+                            mixChannel(inkR, tr, t), mixChannel(inkG, tg, t), mixChannel(inkB, tb, t),
+                        )
+                        native.drawRect(px - square * 0.5f, py - square * 0.5f, px + square * 0.5f, py + square * 0.5f, shapePaint)
+                    } else {
+                        val t = if (d > 0.38f) 0f else 0.44f
+                        textPaint.color = argb(
+                            (if (d > 0.38f) 0.88f else 0.36f + d * 0.54f) * globalFade * dim,
+                            mixChannel(inkR, tr, t), mixChannel(inkG, tg, t), mixChannel(inkB, tb, t),
+                        )
+                        native.drawText(SharkField.RAMP, charIdx, 1, px, py + baselineOffset, textPaint)
+                    }
+                } else {
+                    val tier: Int
+                    val cr: Int
+                    val cg: Int
+                    val cb: Int
+                    val alpha: Float
+                    when {
+                        d > 0.76f -> {
+                            tier = 0; cr = darkTier0R; cg = darkTier0G; cb = darkTier0B; alpha = 0.98f
+                        }
+                        d > 0.48f -> {
+                            tier = 1; cr = darkTier1R; cg = darkTier1G; cb = darkTier1B; alpha = 0.94f
+                        }
+                        else -> {
+                            tier = 2; cr = tr; cg = tg; cb = tb; alpha = if (d > 0.22f) 0.84f else 0.30f + d * 0.65f
+                        }
+                    }
+                    textPaint.color = argb(alpha * globalFade * dim, cr, cg, cb)
+                    native.drawText(SharkField.RAMP, charIdx, 1, px, py + baselineOffset, textPaint)
+                    if (d > 0.30f) {
+                        bloom(native, px, py, cellL * (3.0f + d * 2.4f), tier, d * 0.20f * globalFade * dim)
+                    }
+                }
+            }
+        }
+
+        val waterSize = 12f * density
+        val waterAlphaBase = if (dark) 0.62f else 0.44f
+        textPaint.textSize = waterSize
+        textPaint.getFontMetrics(waterFm)
+        val waterBaseline = -(waterFm.ascent + waterFm.descent) * 0.5f
+        for (rp in sim.ripples) {
+            val alpha = (rp.life * waterAlphaBase * dim).coerceIn(0f, 1f)
+            if (alpha <= 0.01f) continue
+            val color = argb(alpha, waterR, waterG, waterB)
+            val rc = rp.x * density
+            val ry = rp.y * density
+            val radius = rp.r * density
+            for (j in 0 until 16) {
+                val a = (j / 16f) * (PI * 2.0).toFloat() + rp.r * 0.02f
+                val wx = rc + cos(a) * radius
+                val wy = ry + sin(a) * radius
+                if (wx < 0f || wy < 0f || wx > w || wy > h) continue
+                val glyph = if (j % 2 == 0) 5 else 1
+                textPaint.color = color
+                native.drawText(
+                    SharkField.WATER_GLYPHS, glyph, 1,
+                    wx, wy + waterBaseline, textPaint,
+                )
+            }
+        }
+        for (b in sim.bubbles) {
+            val alpha = (b.life * (if (dark) 0.66f else 0.48f) * dim).coerceIn(0f, 1f)
+            if (alpha <= 0.01f) continue
+            val bx = b.x * density
+            val by = b.y * density
+            if (bx < 0f || by < 0f || bx > w || by > h) continue
+            textPaint.textSize = waterSize * (0.82f + (1f - b.life) * 0.34f)
+            textPaint.getFontMetrics(waterFm)
+            textPaint.color = argb(alpha, waterR, waterG, waterB)
+            native.drawText(
+                SharkField.WATER_GLYPHS, b.glyphIdx, 1,
+                bx, by - (waterFm.ascent + waterFm.descent) * 0.5f, textPaint,
+            )
         }
     }
 }

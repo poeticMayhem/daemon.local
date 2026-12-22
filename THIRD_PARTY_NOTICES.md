@@ -4,15 +4,19 @@ Dæmon.Local packages no model weights. Model names, sizes, repository paths, SH
 
 ## Blorple
 
-The starter model metadata, GGUF header parsing and runtime memory estimation algorithms, and the BM25+/MMR lexical retrieval scoring approach were adapted from Blorple v1.0.68 (`github.com/blorpleapp/blorple`, commit `ee57b0824cfbc3505b6341bb2df6fb94b5971d92`):
+The starter model metadata, GGUF header parsing and runtime memory estimation algorithms, the BM25+/MMR lexical retrieval scoring approach, and the interactive ASCII/Bitmap shark scene were adapted from Blorple v1.0.68 (`github.com/blorpleapp/blorple`, commit `ee57b0824cfbc3505b6341bb2df6fb94b5971d92`):
 
 - `lib/services/gguf_starter_catalog.dart` → `app/src/main/java/app/offllm/PinnedCatalog.kt`
 - `lib/services/gguf_header_parser.dart` → `app/src/main/java/app/offllm/Gguf.kt`
 - `lib/services/memory_estimator.dart` → `app/src/main/java/app/offllm/Gguf.kt`
 - `lib/services/bm25_scorer.dart` → `app/src/main/java/app/offllm/Vault.kt` (BM25+ scoring)
 - `lib/services/hybrid_retrieval_service.dart` → `app/src/main/java/app/offllm/Vault.kt` (MMR Jaccard fallback; lexical-only, no embeddings or RRF in this build)
+- `lib/core/widgets/ascii_art_engine/ascii_math_noise.dart` → `app/src/main/java/app/offllm/Shark.kt` (shark SDF, sample constants, glyph ramp, Bayer matrix)
+- `lib/core/widgets/ascii_art_engine/ascii_sculptures.dart` → `app/src/main/java/app/offllm/Shark.kt` (1,280-point surface sampling)
+- `lib/core/widgets/ascii_art_engine/interactive_shark_canvas.dart` → `app/src/main/java/app/offllm/Shark.kt` and `Motion.kt` (autonomous steering, tap attraction, burst dart, ripples, bubbles, lifecycle)
+- `lib/core/widgets/ascii_art_engine/ascii_bitmap_renderer.dart` → `app/src/main/java/app/offllm/Motion.kt` (field compositor, micro-dot grid, halftone and bloom approach)
 
-No Flutter UI, branding, model assets, embeddings, or other Blorple source is included.
+The shark is a Kotlin reimplementation of Blorple's ASCII-engine concepts with Dæmon.Local's own lavender/ink palette, type, and layout. No Flutter UI, branding, model assets, embeddings, or other Blorple source is included.
 
 ```
 MIT License

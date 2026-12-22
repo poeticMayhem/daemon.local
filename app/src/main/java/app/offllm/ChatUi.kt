@@ -57,6 +57,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -138,7 +139,7 @@ internal fun ChatScreen(vm: ChatStore) {
     val dimTarget = when {
         overlays -> 0.40f
         visibleCount == 0 -> 1f
-        else -> 0.26f
+        else -> 0.13f
     }
     val sceneDim by animateFloatAsState(dimTarget, tween(if (motion) 480 else 0, easing = FastOutSlowInEasing), label = "scene dim")
     val submit = { if (vm.send(draft)) { focus.clearFocus() } }
@@ -174,7 +175,9 @@ internal fun ChatScreen(vm: ChatStore) {
             active = true,
             dim = sceneDim,
             generating = vm.isGenerating,
-            interactive = !overlays,
+            interactive = !overlays && visibleCount == 0,
+            roamTop = 200.dp,
+            roamBottom = 320.dp,
         )
 
         Column(
@@ -453,19 +456,21 @@ internal fun ContextRail(snapshot: ContextSnapshot?, capacity: Int, palette: Pal
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FirstRun(ready: Boolean, free: Boolean, plan: SetupPlan, onSetup: () -> Unit, onPick: (String) -> Unit, palette: Palette) {
-    Column(Modifier.fillMaxWidth().padding(start = 2.dp, end = 2.dp, top = 26.dp, bottom = 18.dp), horizontalAlignment = Alignment.Start) {
-        KickerFlag(if (ready) "Ready to chat" else "A private space on your phone", palette)
-        Spacer(Modifier.height(14.dp))
+    val headingShadow = Shadow(palette.bg.copy(alpha = .62f), Offset(0f, 2f), 12f)
+    val bodyShadow = Shadow(palette.bg.copy(alpha = .52f), Offset(0f, 1f), 7f)
+    Column(Modifier.fillMaxWidth().padding(start = 2.dp, end = 2.dp, top = 6.dp, bottom = 10.dp), horizontalAlignment = Alignment.Start) {
         Text(
             if (ready) "What’s on your mind?" else "Chat privately,\nright on your phone.",
             color = palette.text, fontFamily = Serif, fontSize = 36.sp, fontWeight = FontWeight.Normal,
             lineHeight = 41.sp, letterSpacing = (-0.5).sp,
+            style = LocalTextStyle.current.copy(shadow = headingShadow),
         )
         Spacer(Modifier.height(10.dp))
         Text(
             if (ready) "Your model is loaded and ready. Nothing you type leaves this phone."
             else "Add a GGUF model and start a conversation that stays entirely on this device.",
             color = palette.muted, fontSize = 14.5.sp, lineHeight = 21.sp,
+            style = LocalTextStyle.current.copy(shadow = bodyShadow),
         )
         Spacer(Modifier.height(20.dp))
         if (!ready) {
@@ -512,6 +517,12 @@ private fun FirstRun(ready: Boolean, free: Boolean, plan: SetupPlan, onSetup: ()
                 SuggestionPill("Make a travel checklist", palette) { onPick("Make a short checklist for packing for a weekend trip.") }
                 SuggestionPill("Plan a calm morning", palette) { onPick("Plan a focused two-hour morning routine with three concrete steps.") }
             }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "Tap the water to draw the shark. Tap the shark to make it dart.",
+                color = palette.muted.copy(alpha = .88f), fontSize = 11.5.sp, lineHeight = 16.sp,
+                style = LocalTextStyle.current.copy(shadow = bodyShadow),
+            )
         }
     }
 }
