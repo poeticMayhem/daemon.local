@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,6 +31,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -124,7 +126,7 @@ internal fun VaultSheet(vm: ChatStore, onClose: () -> Unit, palette: Palette) {
                 color = palette.muted, fontSize = 13.5.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 4.dp),
             )
             Spacer(Modifier.height(18.dp))
-            OutlinedTextField(value = collection, onValueChange = { collection = it.take(48) }, label = { Text("Import into collection") }, modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !locked)
+            OutlinedTextField(value = collection, onValueChange = { collection = it.take(48) }, label = { Text("Import into collection") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !locked)
             VaultSectionLabel("SEARCH AND ANSWER SCOPE", palette)
             FlowRow(
                 Modifier.fillMaxWidth().padding(bottom = 12.dp),
@@ -159,10 +161,20 @@ internal fun VaultSheet(vm: ChatStore, onClose: () -> Unit, palette: Palette) {
                     Text("Grounded answers", fontWeight = FontWeight.Medium, color = palette.text)
                     Text("No matching evidence = no generated answer.", fontSize = 12.sp, color = palette.muted)
                 }
-                Switch(checked = vm.vaultGrounded, onCheckedChange = { vm.changeVaultScope(vm.vaultScope, it) }, enabled = !locked)
+                Switch(
+                    checked = vm.vaultGrounded,
+                    onCheckedChange = { vm.changeVaultScope(vm.vaultScope, it) },
+                    enabled = !locked,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = palette.onAccent, checkedTrackColor = palette.tint,
+                        uncheckedThumbColor = palette.muted, uncheckedTrackColor = palette.raised,
+                        uncheckedBorderColor = palette.border,
+                    ),
+                )
             }
-            OutlinedTextField(value = query, onValueChange = { query = it; searched = false }, label = { Text("Search passages") }, modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !locked)
-            TextButton(onClick = { searched = true; vm.searchVault(query) }, enabled = query.isNotBlank() && !locked) { Text("Search offline →") }
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(value = query, onValueChange = { query = it; searched = false }, label = { Text("Search passages") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !locked)
+            TextButton(onClick = { searched = true; vm.searchVault(query) }, enabled = query.isNotBlank() && !locked, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)) { Text("Search offline →") }
             if (searched && !locked && vm.vaultSearchResults.isEmpty()) Text("No matching passages.", color = palette.muted, fontSize = 12.sp)
             vm.vaultSearchResults.forEach { hit ->
                 Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(SmallCardShape).background(palette.raised).clickable(role = Role.Button) { openHit = hit }.padding(12.dp)) {
@@ -204,8 +216,8 @@ internal fun VaultSheet(vm: ChatStore, onClose: () -> Unit, palette: Palette) {
             if (problem != null) ErrorCard(problem, palette) { vm.clearError() }
 
             VaultSectionLabel(
-                if (docs.isEmpty()) "STORED  /  0 DOCUMENTS"
-                else "STORED  /  ${docs.size} DOC${if (docs.size == 1) "" else "S"}  ·  ${charsLabel(totalChars)}  ·  $totalChunks PASSAGES",
+                if (docs.isEmpty()) "Stored · 0 documents"
+                else "Stored · ${docs.size} doc${if (docs.size == 1) "" else "s"} · ${charsLabel(totalChars)} · $totalChunks passages",
                 palette,
             )
             if (docs.isEmpty()) {
@@ -236,7 +248,7 @@ internal fun VaultSheet(vm: ChatStore, onClose: () -> Unit, palette: Palette) {
             if (vm.semanticCached) TextButton(onClick = { vm.disableSemantic(true) }, enabled = !locked) { Text("Remove embedding pack") }
             Text("Use model_quantized.onnx and vocab.txt from Xenova/all-MiniLM-L6-v2 revision 751bff3. Size and SHA-256 are checked.", color = palette.muted, fontSize = 11.sp)
             VaultSectionLabel("UTILITIES · NO MODEL", palette)
-            OutlinedTextField(value = toolInput, onValueChange = { toolInput = it.take(16000) }, label = { Text("Arithmetic, JSON or text") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = toolInput, onValueChange = { toolInput = it.take(16000) }, label = { Text("Arithmetic, JSON or text") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 TextButton(onClick = { toolOutput = runCatching { OfflineUtilities.calculate(toolInput) }.getOrElse { "Error: " + it.message } }) { Text("Calculate") }
                 TextButton(onClick = { toolOutput = runCatching { val v = toolInput.trim(); if(v.startsWith("[")) org.json.JSONArray(v).toString(2) else org.json.JSONObject(v).toString(2) }.getOrElse { "Error: " + it.message } }) { Text("JSON") }
@@ -246,12 +258,12 @@ internal fun VaultSheet(vm: ChatStore, onClose: () -> Unit, palette: Palette) {
             VaultSectionLabel("HOW RETRIEVAL WORKS", palette)
             Column(
                 Modifier.fillMaxWidth().clip(SmallCardShape).background(palette.raised.copy(alpha = .55f))
-                    .padding(16.dp),
+                    .border(1.dp, palette.border.copy(alpha = .3f), SmallCardShape).padding(16.dp),
             ) {
                 VaultFact("RANKING", "BM25+ keyword search with Unicode tokens and CJK bigrams. Exact names, phrases, and technical terms rank highest.", palette)
                 VaultFact("DIVERSITY", "MMR (λ = 0.7) keeps the top passages from repeating the same chunk or near-duplicate text.", palette)
                 VaultFact("CONTEXT BUDGET", "Up to 4 passages, capped at about 20% of your context window, are added to the system prompt. Earlier chat history still applies.", palette)
-                VaultFact("CITATIONS", "The reply stores [Source N] labels, filename, section, and the exact excerpt used. Tap any source under an answer to inspect it — even after a restart or export.", palette)
+                VaultFact("CITATIONS", "The reply stores [Source N] labels, filename, section, and the exact excerpt used. Tap any source under an answer to inspect it, even after a restart or export.", palette)
                 VaultFact("NO EMBEDDINGS", "Local indexed keyword search works with or without a chat model. The optional MiniLM model provides hybrid search; keyword fallback stays available.", palette)
                 Text(
                     "Text-only PDF extraction is supported; scanned PDFs, Office files and OCR are not. Limits: 2 MB extracted text, 20 MB PDFs, ${VaultLimits.MAX_DOCUMENTS} documents, and 4 million characters total. Deleting a document removes its index and future retrieval; old replies keep their quoted excerpts.",
@@ -280,7 +292,7 @@ internal fun VaultSheet(vm: ChatStore, onClose: () -> Unit, palette: Palette) {
             shape = DialogShape,
             containerColor = palette.surface, titleContentColor = palette.text, textContentColor = palette.muted,
             title = { Text("Delete this document?") },
-            text = { Text("“${doomed.filename}” and its search passages are removed from the vault. Old replies keep their quoted sources. The original file in your Downloads is not touched.") },
+            text = { Text("\"${doomed.filename}\" and its search passages are removed from the vault. Old replies keep their quoted sources. The original file in your Downloads is not touched.") },
             confirmButton = {
                 TextButton(
                     onClick = { vm.removeDocument(doomed.id); pendingDelete = null },
@@ -297,7 +309,8 @@ internal fun VaultSheet(vm: ChatStore, onClose: () -> Unit, palette: Palette) {
 @Composable
 private fun VaultDocRow(doc: VaultDocument, locked: Boolean, palette: Palette, onMove: () -> Unit, onDelete: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(SmallCardShape).background(palette.raised)
+        Modifier.fillMaxWidth().clip(SmallCardShape).background(palette.raised.copy(alpha = .65f))
+            .border(1.dp, palette.border.copy(alpha = .3f), SmallCardShape)
             .padding(start = 16.dp, end = 10.dp, top = 13.dp, bottom = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

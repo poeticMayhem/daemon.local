@@ -1071,7 +1071,8 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
         persistDrafts()
         activeId = target.id
         messages = target.messages
-        val mode = chatModes[target.id] ?: ChatMode.CHAT
+        val saved = chatModes[target.id] ?: ChatMode.CHAT
+        val mode = if (saved == ChatMode.ONLINE && !cloudConfig.isReady) ChatMode.CHAT else saved
         activeMode = mode
         vaultGrounded = mode == ChatMode.VAULT
         prefs.edit().putString("activeChat", target.id).putBoolean("vaultGrounded", vaultGrounded).apply()

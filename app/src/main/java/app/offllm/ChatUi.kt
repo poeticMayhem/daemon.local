@@ -52,6 +52,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -121,7 +122,7 @@ internal fun ChatScreen(vm: ChatStore) {
                 val out = context.contentResolver.openOutputStream(uri, "wt") ?: error("Could not open the file.")
                 out.use { it.write(exportText.toByteArray(Charsets.UTF_8)) }
             }.isSuccess
-            Toast.makeText(context, if (ok) "Exported as Markdown" else "Export failed — try another folder", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, if (ok) "Exported as Markdown" else "Export failed, try another folder", Toast.LENGTH_SHORT).show()
         }
     }
     val startExport: (String, String) -> Unit = { text, name ->
@@ -175,19 +176,6 @@ internal fun ChatScreen(vm: ChatStore) {
 
     BoxWithConstraints(Modifier.fillMaxSize().background(palette.bg)) {
         val panelWidth = minOf(maxWidth * .86f, 340.dp)
-        if (visibleCount == 0) {
-            DaemonScene(
-                modifier = Modifier.matchParentSize(),
-                palette = palette,
-                active = true,
-                dim = sceneDim,
-                generating = vm.isGenerating,
-                interactive = !overlays,
-                roamTop = 180.dp,
-                roamBottom = 320.dp,
-            )
-        }
-
         Column(
             Modifier.widthIn(max = 700.dp).fillMaxSize().align(Alignment.TopCenter)
                 .safeDrawingPadding().imePadding().padding(horizontal = 16.dp),
@@ -250,11 +238,26 @@ internal fun ChatScreen(vm: ChatStore) {
             }
 
             if (visibleCount == 0) {
-                LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.Bottom) {
-                    item {
+                Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+                    DaemonScene(
+                        modifier = Modifier.matchParentSize(),
+                        palette = palette,
+                        active = true,
+                        dim = sceneDim,
+                        generating = vm.isGenerating,
+                        interactive = !overlays,
+                        roamTop = 20.dp,
+                        roamBottom = 220.dp,
+                    )
+                    Column(Modifier.align(Alignment.BottomStart).fillMaxWidth()) {
                         FirstRun(
-                            ready = active != null, free = busy == null, plan = plan, palette = palette,
-                            onSetup = { focus.clearFocus(); sheet = true }, onPick = { vm.updateDraft(it) },
+                            ready = active != null || vm.activeMode == ChatMode.ONLINE,
+                            mode = vm.activeMode,
+                            free = busy == null,
+                            plan = plan,
+                            palette = palette,
+                            onSetup = { focus.clearFocus(); if (vm.activeMode == ChatMode.ONLINE) settings = true else sheet = true },
+                            onPick = { vm.updateDraft(it) },
                         )
                     }
                 }
@@ -358,7 +361,7 @@ internal fun ChatScreen(vm: ChatStore) {
             exit = fadeOut(tween(motionMs(200))),
         ) {
             Box(
-                Modifier.matchParentSize().background(palette.scrim)
+                Modifier.fillMaxSize().background(palette.scrim)
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { sidebar = false },
             )
         }
@@ -503,74 +506,65 @@ internal fun ContextRail(snapshot: ContextSnapshot?, capacity: Int, palette: Pal
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FirstRun(ready: Boolean, free: Boolean, plan: SetupPlan, onSetup: () -> Unit, onPick: (String) -> Unit, palette: Palette) {
-    val headingShadow = Shadow(palette.bg.copy(alpha = .62f), Offset(0f, 2f), 12f)
-    val bodyShadow = Shadow(palette.bg.copy(alpha = .52f), Offset(0f, 1f), 7f)
-    Column(Modifier.fillMaxWidth().padding(start = 2.dp, end = 2.dp, top = 6.dp, bottom = 10.dp), horizontalAlignment = Alignment.Start) {
+private fun FirstRun(
+    ready: Boolean,
+    mode: ChatMode,
+    free: Boolean,
+    plan: SetupPlan,
+    onSetup: () -> Unit,
+    onPick: (String) -> Unit,
+    palette: Palette,
+) {
+    val headingShadow = Shadow(palette.bg.copy(alpha = .75f), Offset(0f, 1f), 10f)
+    val bodyShadow = Shadow(palette.bg.copy(alpha = .65f), Offset(0f, 1f), 6f)
+    val title = when {
+        mode == ChatMode.ONLINE -> if (ready) "Ask anything online." else "Connect an online model."
+        mode == ChatMode.VAULT -> "Ask your Vault."
+        ready -> "What can I help with?"
+        else -> "Private AI on\nyour phone."
+    }
+    val subtitle = when {
+        mode == ChatMode.ONLINE -> "HTTPS only. Vault files stay local unless enabled in Settings."
+        mode == ChatMode.VAULT -> "Grounded answers with exact page citations."
+        ready -> "Ready locally on this device."
+        else -> "Import or download a GGUF model, or search your Vault."
+    }
+    Column(Modifier.fillMaxWidth().padding(start = 2.dp, end = 2.dp, top = 8.dp, bottom = 14.dp), horizontalAlignment = Alignment.Start) {
         Text(
-            if (ready) "What’s on your mind?" else "Chat privately,\nright on your phone.",
-            color = palette.text, fontFamily = Serif, fontSize = 36.sp, fontWeight = FontWeight.Normal,
-            lineHeight = 41.sp, letterSpacing = (-0.5).sp,
+            title,
+            color = palette.text, fontFamily = Serif, fontSize = 34.sp, fontWeight = FontWeight.Normal,
+            lineHeight = 40.sp, letterSpacing = (-0.5).sp,
             style = LocalTextStyle.current.copy(shadow = headingShadow),
         )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         Text(
-            if (ready) "Your model is loaded and ready. Nothing you type leaves this phone."
-            else "Add a GGUF model and start a conversation that stays entirely on this device.",
-            color = palette.muted, fontSize = 14.5.sp, lineHeight = 21.sp,
+            subtitle,
+            color = palette.muted, fontSize = 14.sp, lineHeight = 20.sp,
             style = LocalTextStyle.current.copy(shadow = bodyShadow),
         )
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(16.dp))
         if (!ready) {
             Row(
                 Modifier.fillMaxWidth().clip(CardShape).background(palette.accent)
                     .clickable(enabled = free, role = Role.Button, onClick = onSetup)
-                    .padding(start = 18.dp, end = 14.dp, top = 16.dp, bottom = 16.dp),
+                    .padding(horizontal = 18.dp, vertical = 15.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("Set up a model", color = palette.onAccent, fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Pick a GGUF, or search your Vault offline", color = palette.onAccent.copy(alpha = .72f), fontSize = 12.5.sp, modifier = Modifier.padding(top = 2.dp))
+                    Text(if (mode == ChatMode.ONLINE) "Configure Online mode" else "Set up a model", color = palette.onAccent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text(if (mode == ChatMode.ONLINE) "Add an HTTPS API key in Settings" else "Download or import a local GGUF", color = palette.onAccent.copy(alpha = .75f), fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
                 }
-                Box(Modifier.size(38.dp).clip(CircleShape).background(palette.onAccent.copy(alpha = .14f)), contentAlignment = Alignment.Center) {
-                    Text("→", color = palette.onAccent, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+                Box(Modifier.size(36.dp).clip(CircleShape).background(palette.onAccent.copy(alpha = .14f)), contentAlignment = Alignment.Center) {
+                    Text("→", color = palette.onAccent, fontSize = 17.sp, fontWeight = FontWeight.Medium)
                 }
-            }
-            Spacer(Modifier.height(11.dp))
-            val rec = plan.recommended
-            if (plan.canRunModels && rec != null) {
-                val v = rec.verification
-                val detail = buildString {
-                    append(rec.candidate.name).append(" · ").append(shortContext(rec.context)).append(" context")
-                    if (v != null && rec.verdict == Verdict.PASS) append(" · verified ").append(formatTps(v.decodeTps)).append(" tok/s")
-                    else append(" · not yet verified")
-                }
-                Text(
-                    detail, color = palette.tint, fontSize = 11.5.sp, lineHeight = 16.sp,
-                    modifier = Modifier.padding(start = 4.dp, bottom = 10.dp, end = 4.dp),
-                )
-            } else {
-                Text(
-                    plan.warnings.firstOrNull() ?: plan.summary, color = palette.warn, fontSize = 12.sp, lineHeight = 17.sp,
-                    modifier = Modifier.padding(start = 4.dp, bottom = 10.dp, end = 4.dp),
-                )
-            }
-            Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                Box(Modifier.size(5.dp).background(palette.tint, CircleShape))
-                Text("No internet permission · no account · notes and export work offline", color = palette.muted, fontSize = 10.5.sp, lineHeight = 15.sp, modifier = Modifier.weight(1f))
             }
         } else {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SuggestionPill("Explain an idea simply", palette) { onPick("Explain how a plane stays in the air in two sentences.") }
-                SuggestionPill("Make a travel checklist", palette) { onPick("Make a short checklist for packing for a weekend trip.") }
-                SuggestionPill("Plan a calm morning", palette) { onPick("Plan a focused two-hour morning routine with three concrete steps.") }
+                SuggestionPill("Explain simply", palette) { onPick("Explain how HTTPS keeps data private in two sentences.") }
+                SuggestionPill("Checklist", palette) { onPick("Make a short weekend packing checklist.") }
+                SuggestionPill("Search Vault", palette) { onPick("/search ") }
+                SuggestionPill("Calculate", palette) { onPick("/calc ") }
             }
-            Spacer(Modifier.height(12.dp))
-            Text(
-                "Tap the water to draw the shark. Tap the shark to make it dart.",
-                color = palette.muted.copy(alpha = .88f), fontSize = 11.5.sp, lineHeight = 16.sp,
-                style = LocalTextStyle.current.copy(shadow = bodyShadow),
-            )
         }
     }
 }
@@ -579,7 +573,8 @@ private fun FirstRun(ready: Boolean, free: Boolean, plan: SetupPlan, onSetup: ()
 private fun SuggestionPill(label: String, palette: Palette, onClick: () -> Unit) {
     Text(
         label, color = palette.text, fontSize = 12.5.sp, fontWeight = FontWeight.Medium,
-        modifier = Modifier.clip(CircleShape).background(palette.surface.copy(alpha = .86f))
+        modifier = Modifier.clip(CircleShape).background(palette.surface.copy(alpha = .9f))
+            .border(1.dp, palette.border.copy(alpha = .32f), CircleShape)
             .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 15.dp, vertical = 10.dp),
     )
 }
@@ -807,7 +802,7 @@ private fun ActionChip(label: String, palette: Palette, onClick: () -> Unit) {
     Text(
         label, color = palette.muted, fontSize = 11.5.sp, fontWeight = FontWeight.Medium,
         modifier = Modifier.clip(CircleShape)
-            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 8.dp, vertical = 5.dp),
+            .clickable(role = Role.Button, onClick = onClick).padding(start = 2.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
     )
 }
 
