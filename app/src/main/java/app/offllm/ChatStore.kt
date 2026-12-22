@@ -129,6 +129,7 @@ object ChatRules {
         next: String,
         systemPrompt: String = DEFAULT_SYSTEM,
         retrievedContext: String = "",
+        skipVaultRefusals: Boolean = false,
     ): List<Entry> {
         val base = systemPrompt.ifBlank { DEFAULT_SYSTEM }
         val system = if (retrievedContext.isBlank()) base else base.trimEnd() + "\n\n" + retrievedContext.trim()
@@ -137,7 +138,12 @@ object ChatRules {
         var i = prior.indexOfFirst { it.role == "user" }.coerceAtLeast(0)
         while (i + 1 < prior.size) {
             if (prior[i].role == "user" && prior[i + 1].role == "assistant") {
-                result += prior[i]; result += prior[i + 1]; i += 2
+                val replyText = prior[i + 1].text
+                val isRefusal = skipVaultRefusals && replyText.contains("No matching evidence in the selected vault collection")
+                if (!isRefusal) {
+                    result += prior[i]; result += prior[i + 1]
+                }
+                i += 2
             } else i++
         }
         result += Entry("user", next)
@@ -200,6 +206,33 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
     private var draftPersist: Job? = null
 
     val showOnboarding: Boolean get() = !onboarded || replayingOnboarding
+
+    private fun preferredModel(): Weight? {
+        val lastId = prefs.getString("lastModelId", null)
+        models.firstOrNull { it.id == lastId }?.let { return it }
+        models.firstOrNull { verifications[it.id]?.correct == true }?.let { return it }
+        return models.maxByOrNull { it.bytes }
+    }
+
+    init {
+        val savedMode = chatModes[activeId] ?: ChatMode.CHAT
+        // Never restore a dead ONLINE mode without credentials on launch.
+        activeMode = if (savedMode == ChatMode.ONLINE && !cloudConfig.isReady) ChatMode.CHAT else savedMode
+        vaultGrounded = activeMode == ChatMode.VAULT
+        val auto = preferredModel()
+        if (auto != null) {
+            viewModelScope.launch {
+                busy = "Loading ${auto.label}…"
+                try {
+                    activate(auto)
+                } catch (_: Exception) {
+                    // Leave unloaded quietly; user can still pick in Models or use Online/Vault search.
+                } finally {
+                    busy = null
+                }
+            }
+        }
+    }
     val effectiveContext: Int
         get() {
             val nativeLimit = if (trainedLimit > 0) trainedLimit else Int.MAX_VALUE
@@ -628,6 +661,12 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
     fun changeVaultScope(scope: String, grounded: Boolean) {
         if (isGenerating || busy != null) return
         vaultScope = scope; vaultGrounded = grounded
+        val nextMode = if (grounded) ChatMode.VAULT else if (activeMode == ChatMode.VAULT) ChatMode.CHAT else activeMode
+        activeMode = nextMode
+        if (activeId.isNotBlank()) {
+            chatModes = chatModes + (activeId to nextMode)
+            persistChatModes()
+        }
         prefs.edit().putString("vaultScope", scope).putBoolean("vaultGrounded", grounded).apply()
         vaultSearchResults = emptyList()
     }
@@ -1195,6 +1234,7 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
             catch (e: Throwable) { NativeEngine.close(model); throw e }
         }
         handle = new.first; trainedLimit = new.second; current = weight; resetRunStats()
+        prefs.edit().putString("lastModelId", weight.id).apply()
         lastLoadMs = SystemClock.elapsedRealtime() - started
     }
 
@@ -1458,8 +1498,30 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
             return true
         }
         if (handle == 0L) {
-            error = "Load a local GGUF model, use /search or /calc, or switch to Online mode."
-            return false
+            val auto = preferredModel()
+            if (auto == null) {
+                error = "No local model installed yet. Tap the model pill above to download one."
+                return false
+            }
+            val base = messages
+            val p = persona
+            val title = if (base.none { it.role == "user" }) ChatRules.titleFor(prompt) else null
+            replaceActiveMessages((base + Entry("user", trimmed)).takeLast(80), title)
+            updateDraft("")
+            viewModelScope.launch {
+                busy = "Loading ${auto.label}…"; error = null
+                try {
+                    activate(auto)
+                    if (handle != 0L && memoryAllows()) {
+                        launchGeneration(base, prompt, p.systemPrompt, p.temperature, modeOverride == ChatMode.VAULT)
+                    }
+                } catch (e: Exception) {
+                    error = e.message ?: "Model load failed."
+                } finally {
+                    busy = null
+                }
+            }
+            return true
         }
         if (!memoryAllows()) return false
         val base = messages
@@ -1574,7 +1636,7 @@ class ChatStore(app: Application) : AndroidViewModel(app) {
                     systemPrompt + profileContext() + approvedMemory(notes, size)
                 }
                 val enginePrompt = ChatRules.applyFastMode(prompt, fastMode, current?.name.orEmpty(), current?.header?.architecture)
-                val series = ChatRules.promptFor(base, enginePrompt, scopedSystem, retrieved?.promptBlock.orEmpty())
+                val series = ChatRules.promptFor(base, enginePrompt, scopedSystem, retrieved?.promptBlock.orEmpty(), skipVaultRefusals = !grounded)
                 val citations = retrieved?.citations.orEmpty()
                 val guard = launch {
                     while (isActive) {

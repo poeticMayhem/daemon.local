@@ -1526,7 +1526,7 @@ private fun AboutLine(title: String, body: String, palette: Palette) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun SettingsSheet(vm: ChatStore, onClose: () -> Unit, palette: Palette) {
     val context = LocalContext.current
@@ -1563,15 +1563,12 @@ internal fun SettingsSheet(vm: ChatStore, onClose: () -> Unit, palette: Palette)
                 Modifier.fillMaxWidth().clip(CardShape).background(palette.raised.copy(alpha = .55f)).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    CloudPresets.all.take(3).forEach { preset ->
-                        SheetPill(preset.label, palette, accent = apiUrl == preset.baseUrl) {
-                            apiUrl = preset.baseUrl; apiModel = preset.defaultModel
-                        }
-                    }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    CloudPresets.all.drop(3).forEach { preset ->
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    CloudPresets.all.forEach { preset ->
                         SheetPill(preset.label, palette, accent = apiUrl == preset.baseUrl) {
                             apiUrl = preset.baseUrl; apiModel = preset.defaultModel
                         }

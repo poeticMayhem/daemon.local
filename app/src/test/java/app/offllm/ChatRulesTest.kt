@@ -85,4 +85,15 @@ class ChatRulesTest {
         assertEquals("Check page 1 /think", ChatRules.applyFastMode("Check page 1 /think", true, "Qwen3-1.7B-Q4_K_M.gguf", "qwen3"))
         assertEquals("Check page 1", ChatRules.applyFastMode("Check page 1", true, "SmolLM2-360M-Instruct-Q4_K_M.gguf", "llama"))
     }
+    @Test fun skipVaultRefusalsPreventsChatPoisoning() {
+        val history = listOf(
+            Entry("user", "hi"),
+            Entry("assistant", "No matching evidence in the selected vault collection. No model answer was generated."),
+            Entry("user", "2+2?"),
+            Entry("assistant", "4"),
+        )
+        val clean = ChatRules.promptFor(history, "hello", skipVaultRefusals = true)
+        assertEquals(listOf("system", "user", "assistant", "user"), clean.map { it.role })
+        assertEquals(listOf("2+2?", "4", "hello"), clean.drop(1).map { it.text })
+    }
 }

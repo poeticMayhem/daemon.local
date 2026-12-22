@@ -138,9 +138,9 @@ internal fun ChatScreen(vm: ChatStore) {
     val visibleCount = messages.size + if (vm.isGenerating) 1 else 0
     val overlays = sheet || personasSheet || notesSheet || vaultSheet || sidebar || about || settings
     val dimTarget = when {
-        overlays -> 0.40f
-        visibleCount == 0 -> 0.22f
-        else -> 0.13f
+        overlays -> 0.25f
+        visibleCount == 0 -> 0.14f
+        else -> 0f
     }
     val sceneDim by animateFloatAsState(dimTarget, tween(if (motion) 480 else 0, easing = FastOutSlowInEasing), label = "scene dim")
     val submit = { if (vm.send(draft)) { focus.clearFocus() } }
@@ -153,10 +153,15 @@ internal fun ChatScreen(vm: ChatStore) {
 
     BackHandler(enabled = sidebar) { sidebar = false }
 
+    LaunchedEffect(vm.activeId, messages.size) {
+        if (visibleCount > 0) {
+            chatState.scrollToItem(visibleCount - 1)
+        }
+    }
     LaunchedEffect(visibleCount, live.text.length / 48) {
         if (visibleCount > 0) {
             val last = chatState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            if (last >= visibleCount - 2) {
+            if (last >= visibleCount - 2 || vm.isGenerating) {
                 chatState.scrollToItem(visibleCount - 1)
                 val info = chatState.layoutInfo
                 val end = info.visibleItemsInfo.lastOrNull()
@@ -170,61 +175,61 @@ internal fun ChatScreen(vm: ChatStore) {
 
     BoxWithConstraints(Modifier.fillMaxSize().background(palette.bg)) {
         val panelWidth = minOf(maxWidth * .86f, 340.dp)
-        DaemonScene(
-            modifier = Modifier.matchParentSize(),
-            palette = palette,
-            active = true,
-            dim = sceneDim,
-            generating = vm.isGenerating,
-            interactive = !overlays && visibleCount == 0,
-            roamTop = 200.dp,
-            roamBottom = 320.dp,
-        )
+        if (visibleCount == 0) {
+            DaemonScene(
+                modifier = Modifier.matchParentSize(),
+                palette = palette,
+                active = true,
+                dim = sceneDim,
+                generating = vm.isGenerating,
+                interactive = !overlays,
+                roamTop = 180.dp,
+                roamBottom = 320.dp,
+            )
+        }
 
         Column(
             Modifier.widthIn(max = 700.dp).fillMaxSize().align(Alignment.TopCenter)
-                .safeDrawingPadding().imePadding().padding(horizontal = 20.dp),
+                .safeDrawingPadding().imePadding().padding(horizontal = 16.dp),
         ) {
-            Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
                 GlassIconButton("≡", "Open chats and settings", palette) { focus.clearFocus(); sidebar = true }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Dæmon.Local", color = palette.text, fontSize = 22.sp, letterSpacing = (-0.4).sp, fontWeight = FontWeight.SemiBold, lineHeight = 25.sp)
-                    Text("Private AI on this phone", color = palette.muted, fontSize = 11.5.sp, letterSpacing = .1.sp)
+                val headerLabel = when {
+                    vm.activeMode == ChatMode.ONLINE -> vm.cloudConfig.model.ifBlank { "Online" }.take(22)
+                    busy != null && busy.startsWith("Loading") -> "Loading…"
+                    active != null -> active.label.take(22)
+                    else -> "Choose model"
+                }
+                val headerSub = when {
+                    vm.activeMode == ChatMode.ONLINE -> "HTTPS"
+                    vm.activeMode == ChatMode.VAULT -> vm.vaultScope.ifBlank { "Vault" }
+                    active != null -> shortContext(vm.effectiveContext)
+                    else -> null
+                }
+                Row(
+                    Modifier.clip(CircleShape).background(palette.surface)
+                        .border(1.dp, palette.border.copy(alpha = .45f), CircleShape)
+                        .clickable(role = Role.Button) {
+                            focus.clearFocus()
+                            if (vm.activeMode == ChatMode.ONLINE) settings = true else sheet = true
+                        }
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(Modifier.size(7.dp).background(if (active != null || vm.activeMode == ChatMode.ONLINE) palette.tint else palette.muted.copy(alpha = .5f), CircleShape))
+                    Text(headerLabel, color = palette.text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (headerSub != null) Text(headerSub, color = palette.muted, fontSize = 11.sp, maxLines = 1)
+                    Text("▾", color = palette.muted, fontSize = 11.sp)
                 }
                 GlassIconButton("＋", "New chat", palette, enabled = !vm.isGenerating && busy == null) {
                     focus.clearFocus(); vm.newChat()
                 }
             }
-
-            Row(
-                Modifier.fillMaxWidth().clip(SmallCardShape).background(palette.surface.copy(alpha = .94f))
-                    .border(1.dp, palette.border.copy(alpha = .42f), SmallCardShape)
-                    .clickable(role = Role.Button) { focus.clearFocus(); sheet = true }
-                    .padding(start = 12.dp, end = 10.dp, top = 11.dp, bottom = 11.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.size(40.dp).background(palette.tint.copy(alpha = .14f), RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
-                    Mark(Modifier.size(23.dp), palette.tint)
-                }
-                Spacer(Modifier.width(12.dp))
-                Crossfade(active, modifier = Modifier.weight(1f), animationSpec = tween(220), label = "model status") { selected ->
-                    Column {
-                        Text(selected?.label ?: "Choose a model", color = palette.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            if (selected == null) "Pick a local model to chat" else "GGUF · CPU · ${shortContext(vm.effectiveContext)} context",
-                            color = palette.muted, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.dp),
-                        )
-                    }
-                }
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "Models", color = palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clip(CircleShape).background(palette.raised).padding(horizontal = 12.dp, vertical = 8.dp),
-                )
-            }
-
-            if (active != null) ContextRail(vm.contextSnapshot, vm.effectiveContext, palette) { focus.clearFocus(); sheet = true }
 
             AnimatedVisibility(busy != null) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 9.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -234,7 +239,14 @@ internal fun ChatScreen(vm: ChatStore) {
             }
             val problem = vm.error
             AnimatedVisibility(problem != null) {
-                ErrorCard(problem ?: "", palette) { vm.clearError() }
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 4.dp)
+                        .clickable(enabled = problem?.contains("Settings") == true) {
+                            vm.clearError(); settings = true
+                        },
+                ) {
+                    ErrorCard(problem ?: "", palette) { vm.clearError() }
+                }
             }
 
             if (visibleCount == 0) {
@@ -274,38 +286,50 @@ internal fun ChatScreen(vm: ChatStore) {
             }
 
             Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 7.dp, bottom = 6.dp),
+                Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 ModeSelectorPill(vm.activeMode, palette) { vm.setMode(it) }
-                FastModePill(vm.fastMode, palette) { vm.toggleFastMode() }
-                PersonaPill(vm.persona, palette) { focus.clearFocus(); personasSheet = true }
-                VaultPill(vm.documents.size, palette, grounded = vm.activeMode == ChatMode.VAULT, scope = vm.vaultScope) { focus.clearFocus(); vaultSheet = true }
-                val metric = vm.speed?.let { "$it tok/s" } ?: vm.firstMs?.let { "$it ms to first token" }
-                if (metric != null) {
-                    Text(
-                        metric, color = palette.muted, fontSize = 10.5.sp,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 4.dp),
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (vm.activeMode != ChatMode.ONLINE) {
+                        FastModePill(vm.fastMode, palette) { vm.toggleFastMode() }
+                    }
+                    Row(
+                        Modifier.clip(CircleShape)
+                            .background(if (vm.activeMode == ChatMode.VAULT) palette.tint.copy(alpha = .14f) else palette.surface)
+                            .border(1.dp, if (vm.activeMode == ChatMode.VAULT) palette.tint.copy(alpha = .40f) else palette.border.copy(alpha = .32f), CircleShape)
+                            .clickable(role = Role.Button) { focus.clearFocus(); vaultSheet = true }
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text("▤", color = palette.tint, fontSize = 10.sp)
+                        val vLabel = if (vm.activeMode == ChatMode.VAULT && vm.vaultScope.isNotBlank()) vm.vaultScope.take(10) else "${vm.documents.size}"
+                        Text(vLabel, color = palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    }
                 }
             }
 
             val isSlash = SlashCommands.parse(draft) != null
+            val hasLocal = active != null || vm.models.isNotEmpty()
             val canSendWithoutLocal = vm.activeMode == ChatMode.ONLINE || isSlash
-            val canType = !vm.isGenerating && busy == null && (active != null || canSendWithoutLocal || draft.startsWith("/"))
-            val actionEnabled = if (vm.isGenerating) !vm.stopping else busy == null && ((active == null && !canSendWithoutLocal) || draft.isNotBlank())
+            val actionEnabled = if (vm.isGenerating) !vm.stopping else busy == null && ((!hasLocal && !canSendWithoutLocal) || draft.isNotBlank())
             val action: () -> Unit = {
                 if (vm.isGenerating) vm.stop()
-                else if (active == null && !canSendWithoutLocal) { focus.clearFocus(); sheet = true }
+                else if (!hasLocal && !canSendWithoutLocal) { focus.clearFocus(); sheet = true }
                 else submit()
             }
-            val actionLabel = if (vm.isGenerating) "Stop generation" else if (active == null && !canSendWithoutLocal) "Choose model" else "Send prompt"
+            val actionLabel = if (vm.isGenerating) "Stop generation" else if (!hasLocal && !canSendWithoutLocal) "Choose model" else "Send prompt"
             val placeholder = when {
-                vm.activeMode == ChatMode.ONLINE -> "Ask Online (${vm.cloudConfig.model.ifBlank { "configure in Settings" }})"
-                vm.activeMode == ChatMode.VAULT -> "Ask your Vault (cited)…"
-                active == null -> "Type /calc, /search or import a model"
-                else -> "Ask ${vm.persona.name}… (/search, /calc, /online)"
+                vm.activeMode == ChatMode.ONLINE -> "Ask Online…"
+                vm.activeMode == ChatMode.VAULT -> if (vm.vaultScope.isNotBlank()) "Ask ${vm.vaultScope}…" else "Ask your Vault…"
+                active != null -> "Message ${active.label.take(18)}…"
+                hasLocal -> "Message…"
+                else -> "Type /calc or pick a model…"
             }
             Composer(
                 draft = draft, onDraft = { vm.updateDraft(it) },
@@ -315,10 +339,16 @@ internal fun ChatScreen(vm: ChatStore) {
                 onAction = action, palette = palette,
             )
 
+            val footerText = when {
+                vm.activeMode == ChatMode.ONLINE -> "Online · HTTPS · ${vm.cloudConfig.model.ifBlank { "not configured" }}"
+                vm.activeMode == ChatMode.VAULT -> "Grounded · ${vm.vaultScope.ifBlank { "All docs" }} · cited answers"
+                active != null -> "On-device · ${shortContext(vm.effectiveContext)} ctx" + (if (vm.fastMode) " · Fast" else " · Think")
+                else -> "On-device · ready when a model is added"
+            }
             Text(
-                "Private by design · no account, no cloud", fontSize = 10.5.sp, letterSpacing = .1.sp,
-                color = palette.muted,
-                modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 9.dp, bottom = 10.dp),
+                footerText, fontSize = 10.sp, letterSpacing = .1.sp,
+                color = palette.muted.copy(alpha = .85f),
+                modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 7.dp, bottom = 8.dp),
             )
         }
 
@@ -699,7 +729,7 @@ internal fun Message(entry: Entry, streaming: Boolean, palette: Palette, onCopy:
             }
         } else {
             Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp)) {
-                if (reason != null) {
+                if (reason != null && (streaming || reason.isNotBlank())) {
                     val label = when {
                         open -> "Hide thinking"
                         thinking -> "Thinking on device…"
@@ -744,7 +774,7 @@ internal fun Message(entry: Entry, streaming: Boolean, palette: Palette, onCopy:
             }
         }
         if (!user && !streaming) {
-            Row(Modifier.padding(top = 10.dp, start = 0.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 ActionChip(if (copied) "Copied" else "Copy", palette) {
                     onCopy(ChatExport.answerWithSources(entry)); copied = true
                 }
@@ -756,11 +786,11 @@ internal fun Message(entry: Entry, streaming: Boolean, palette: Palette, onCopy:
                         if (onSaveToVault()) saved = true
                     }
                 }
-                if (onRegenerate != null) ActionChip("Regenerate", palette, onRegenerate)
+                if (onRegenerate != null) ActionChip("Retry", palette, onRegenerate)
                 val badge = when {
                     entry.origin == "online" -> "Online"
                     entry.origin == "utility" -> "Local tool"
-                    entry.tps != null -> "${entry.tps} tok/s · Local"
+                    entry.tps != null -> "${entry.tps} tok/s"
                     else -> null
                 }
                 if (badge != null) {
@@ -775,9 +805,9 @@ internal fun Message(entry: Entry, streaming: Boolean, palette: Palette, onCopy:
 @Composable
 private fun ActionChip(label: String, palette: Palette, onClick: () -> Unit) {
     Text(
-        label, color = palette.text.copy(alpha = .82f), fontSize = 11.5.sp, fontWeight = FontWeight.Medium,
-        modifier = Modifier.padding(end = 6.dp).clip(CircleShape).background(palette.surface.copy(alpha = .82f))
-            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp, vertical = 7.dp),
+        label, color = palette.muted, fontSize = 11.5.sp, fontWeight = FontWeight.Medium,
+        modifier = Modifier.clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 8.dp, vertical = 5.dp),
     )
 }
 
