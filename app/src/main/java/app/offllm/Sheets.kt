@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -855,7 +856,13 @@ internal fun ModelsSheet(vm: ChatStore, onClose: () -> Unit, onPick: () -> Unit,
                 val shownPinned = if (showAllPinned) PinnedCatalog.ordered else PinnedCatalog.ordered.take(5)
                 shownPinned.forEach { model ->
                     val imported = vm.models.firstOrNull { it.pinned?.id == model.id || it.name.equals(model.filename, ignoreCase = true) }
-                    StarterRow(model, imported, palette, copied, copy, open, onPick)
+                    StarterRow(
+                        model, imported, palette, copied, copy, open, onPick,
+                        downloading = vm.downloadingId == model.id,
+                        locked = locked,
+                        onDownload = { vm.downloadPinnedModel(model) },
+                        onCancelDownload = { vm.cancelDownload() },
+                    )
                 }
                 if (PinnedCatalog.all.size > 5) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
@@ -980,6 +987,10 @@ private fun StarterRow(
     onCopy: (String) -> Unit,
     onOpen: (String) -> Unit,
     onPick: () -> Unit,
+    downloading: Boolean = false,
+    locked: Boolean = false,
+    onDownload: () -> Unit = {},
+    onCancelDownload: () -> Unit = {},
 ) {
     val shape = SmallCardShape
     Column(
@@ -1034,7 +1045,12 @@ private fun StarterRow(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (imported == null) {
-                SheetPill("Import GGUF", palette, accent = model.featured, onClick = onPick)
+                if (downloading) {
+                    SheetPill("Cancel", palette, accent = true, onClick = onCancelDownload)
+                } else {
+                    SheetPill("Download", palette, accent = model.featured, enabled = !locked, onClick = onDownload)
+                }
+                SheetPill("Import GGUF", palette, onClick = onPick)
             }
             SheetPill(if (copied == model.downloadUrl) "Copied" else "Copy link", palette, accent = copied == model.downloadUrl) {
                 onCopy(model.downloadUrl)
@@ -1533,9 +1549,71 @@ internal fun SettingsSheet(vm: ChatStore, onClose: () -> Unit, palette: Palette)
             Spacer(Modifier.height(10.dp))
             Text("Settings", color = palette.text, fontFamily = Serif, fontSize = 34.sp, fontWeight = FontWeight.Normal, letterSpacing = (-0.4).sp)
             Text(
-                "Everything here stays on this phone. Nothing is uploaded and the app has no internet permission.",
+                "Offline is the default. Online mode and in-app downloads are opt-in and use HTTPS only.",
                 color = palette.muted, fontSize = 13.5.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 5.dp),
             )
+
+            SectionLabel("ONLINE MODE (OPT-IN, BYOK)", palette)
+            var apiUrl by remember(vm.cloudConfig.baseUrl) { mutableStateOf(vm.cloudConfig.baseUrl) }
+            var apiModel by remember(vm.cloudConfig.model) { mutableStateOf(vm.cloudConfig.model) }
+            var apiKey by remember(vm.cloudConfig.apiKey) { mutableStateOf(vm.cloudConfig.apiKey) }
+            var includeVaultOnline by remember(vm.cloudConfig.includeVault) { mutableStateOf(vm.cloudConfig.includeVault) }
+            var profileText by remember(vm.profileMd) { mutableStateOf(vm.profileMd) }
+            Column(
+                Modifier.fillMaxWidth().clip(CardShape).background(palette.raised.copy(alpha = .55f)).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    CloudPresets.all.take(3).forEach { preset ->
+                        SheetPill(preset.label, palette, accent = apiUrl == preset.baseUrl) {
+                            apiUrl = preset.baseUrl; apiModel = preset.defaultModel
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    CloudPresets.all.drop(3).forEach { preset ->
+                        SheetPill(preset.label, palette, accent = apiUrl == preset.baseUrl) {
+                            apiUrl = preset.baseUrl; apiModel = preset.defaultModel
+                        }
+                    }
+                }
+                OutlinedTextField(value = apiUrl, onValueChange = { apiUrl = it }, label = { Text("HTTPS Base URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = apiModel, onValueChange = { apiModel = it }, label = { Text("Model ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    value = apiKey, onValueChange = { apiKey = it }, label = { Text("API key (stored locally only)") },
+                    singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(),
+                )
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Include Vault excerpts in Online", color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text("Off by default so local PDFs stay on this phone.", color = palette.muted, fontSize = 11.sp)
+                    }
+                    Switch(checked = includeVaultOnline, onCheckedChange = { includeVaultOnline = it })
+                }
+                SheetPill("Save online settings", palette, accent = true) {
+                    vm.saveCloudConfig(CloudConfig(apiUrl, apiKey, apiModel, includeVaultOnline))
+                    Toast.makeText(context, "Online settings saved", Toast.LENGTH_SHORT).show()
+                }
+            }
+
+            SectionLabel("PROFILE & PREFERENCES (USER.MD)", palette)
+            Column(
+                Modifier.fillMaxWidth().clip(CardShape).background(palette.raised.copy(alpha = .55f)).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    "Editable Markdown context added to Chat (and Online if set). Excluded from grounded Vault mode so citations stay strict.",
+                    color = palette.muted, fontSize = 11.5.sp, lineHeight = 16.sp,
+                )
+                OutlinedTextField(
+                    value = profileText, onValueChange = { profileText = it.take(4000) },
+                    label = { Text("About me, tone, preferences") }, minLines = 3, maxLines = 6, modifier = Modifier.fillMaxWidth(),
+                )
+                SheetPill("Save profile", palette, accent = true) {
+                    vm.saveProfile(profileText)
+                    Toast.makeText(context, "Profile saved", Toast.LENGTH_SHORT).show()
+                }
+            }
 
             SectionLabel("PRIVACY", palette)
             Row(

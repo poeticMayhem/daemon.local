@@ -278,9 +278,10 @@ internal fun ChatScreen(vm: ChatStore) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
-                PersonaPill(vm.persona, palette) { focus.clearFocus(); personasSheet = true }
-                VaultPill(vm.documents.size, palette, grounded = vm.vaultGrounded, scope = vm.vaultScope) { focus.clearFocus(); vaultSheet = true }
+                ModeSelectorPill(vm.activeMode, palette) { vm.setMode(it) }
                 FastModePill(vm.fastMode, palette) { vm.toggleFastMode() }
+                PersonaPill(vm.persona, palette) { focus.clearFocus(); personasSheet = true }
+                VaultPill(vm.documents.size, palette, grounded = vm.activeMode == ChatMode.VAULT, scope = vm.vaultScope) { focus.clearFocus(); vaultSheet = true }
                 val metric = vm.speed?.let { "$it tok/s" } ?: vm.firstMs?.let { "$it ms to first token" }
                 if (metric != null) {
                     Text(
@@ -290,17 +291,26 @@ internal fun ChatScreen(vm: ChatStore) {
                 }
             }
 
-            val actionEnabled = if (vm.isGenerating) !vm.stopping else busy == null && (active == null || draft.isNotBlank())
+            val isSlash = SlashCommands.parse(draft) != null
+            val canSendWithoutLocal = vm.activeMode == ChatMode.ONLINE || isSlash
+            val canType = !vm.isGenerating && busy == null && (active != null || canSendWithoutLocal || draft.startsWith("/"))
+            val actionEnabled = if (vm.isGenerating) !vm.stopping else busy == null && ((active == null && !canSendWithoutLocal) || draft.isNotBlank())
             val action: () -> Unit = {
                 if (vm.isGenerating) vm.stop()
-                else if (active == null) { focus.clearFocus(); sheet = true }
+                else if (active == null && !canSendWithoutLocal) { focus.clearFocus(); sheet = true }
                 else submit()
             }
-            val actionLabel = if (vm.isGenerating) "Stop generation" else if (active == null) "Choose model" else "Send prompt"
+            val actionLabel = if (vm.isGenerating) "Stop generation" else if (active == null && !canSendWithoutLocal) "Choose model" else "Send prompt"
+            val placeholder = when {
+                vm.activeMode == ChatMode.ONLINE -> "Ask Online (${vm.cloudConfig.model.ifBlank { "configure in Settings" }})"
+                vm.activeMode == ChatMode.VAULT -> "Ask your Vault (cited)…"
+                active == null -> "Type /calc, /search or import a model"
+                else -> "Ask ${vm.persona.name}… (/search, /calc, /online)"
+            }
             Composer(
                 draft = draft, onDraft = { vm.updateDraft(it) },
-                textEnabled = !vm.isGenerating && active != null && busy == null,
-                placeholder = if (active == null) "Import a model to start" else "Ask ${vm.persona.name}…",
+                textEnabled = !vm.isGenerating && busy == null,
+                placeholder = placeholder,
                 generating = vm.isGenerating, actionEnabled = actionEnabled, actionLabel = actionLabel,
                 onAction = action, palette = palette,
             )
@@ -545,6 +555,28 @@ private fun SuggestionPill(label: String, palette: Palette, onClick: () -> Unit)
 }
 
 @Composable
+private fun ModeSelectorPill(active: ChatMode, palette: Palette, onSelect: (ChatMode) -> Unit) {
+    Row(
+        Modifier.clip(CircleShape).background(palette.surface.copy(alpha = .86f))
+            .border(1.dp, palette.border.copy(alpha = .28f), CircleShape).padding(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ChatMode.entries.forEach { mode ->
+            val selected = mode == active
+            Text(
+                mode.label,
+                color = if (selected) palette.onAccent else palette.muted,
+                fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                modifier = Modifier.clip(CircleShape)
+                    .background(if (selected) palette.accent else Color.Transparent)
+                    .clickable(role = Role.Button) { onSelect(mode) }
+                    .padding(horizontal = 9.dp, vertical = 5.dp),
+            )
+        }
+    }
+}
+
+@Composable
 private fun PersonaPill(persona: Persona, palette: Palette, onClick: () -> Unit) {
     Row(
         Modifier.clip(CircleShape).background(palette.surface.copy(alpha = .86f))
@@ -725,6 +757,16 @@ internal fun Message(entry: Entry, streaming: Boolean, palette: Palette, onCopy:
                     }
                 }
                 if (onRegenerate != null) ActionChip("Regenerate", palette, onRegenerate)
+                val badge = when {
+                    entry.origin == "online" -> "Online"
+                    entry.origin == "utility" -> "Local tool"
+                    entry.tps != null -> "${entry.tps} tok/s · Local"
+                    else -> null
+                }
+                if (badge != null) {
+                    Spacer(Modifier.weight(1f))
+                    Text(badge, color = palette.muted, fontSize = 10.5.sp, maxLines = 1, modifier = Modifier.padding(start = 6.dp))
+                }
             }
         }
     }
